@@ -1,0 +1,293 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/spinner"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"rsscli/internal/feed"
+)
+
+func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	switch message := message.(type) {
+	case tea.WindowSizeMsg:
+		model.width, model.height = message.Width, message.Height
+		model.ready = true
+		model.resizeReader()
+		model.updateSelected()
+		return model, nil
+	case localMsg:
+		model.read = message.read
+		for id, entry := range message.entries {
+			if current, exists := model.results[id]; exists && !current.FromCache && current.Err == nil {
+				continue
+			}
+			source := feed.ByID(id)
+			model.results[id] = feed.Result{Source: source, Items: entry.Items, UsedURL: entry.UsedURL, FromCache: true}
+		}
+		model.rebuildItems(false)
+		model.status = "Cached stories ready; live feeds are refreshing."
+		return model, nil
+	case fetchMsg:
+		delete(model.loading, message.result.Source.ID)
+		result := message.result
+		if result.Err != nil {
+			if cached, ok := model.results[result.Source.ID]; ok && cached.FromCache {
+				result.Items, result.UsedURL, result.FromCache = cached.Items, cached.UsedURL, true
+			}
+			model.status = result.Source.Name + ": " + result.Err.Error()
+		} else {
+			model.status = fmt.Sprintf("%s updated · %d stories", result.Source.Name, len(result.Items))
+		}
+		model.results[result.Source.ID] = result
+		model.rebuildItems(true)
+		if result.Err == nil {
+			return model, model.saveFeed(result)
+		}
+		return model, nil
+	case spinner.TickMsg:
+		if len(model.loading) > 0 {
+			var command tea.Cmd
+			model.spinner, command = model.spinner.Update(message)
+			return model, command
+		}
+		return model, nil
+	case openMsg:
+		if message.err != nil {
+			model.status = "Could not open browser: " + message.err.Error()
+		} else {
+			model.status = "Opened the original article in your browser."
+		}
+		return model, nil
+	case savedReadMsg:
+		if message.err != nil {
+			model.status = "Could not save read state: " + message.err.Error()
+		}
+		return model, nil
+	case tea.KeyMsg:
+		return model.handleKey(message)
+	}
+	return model, nil
+}
+
+func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if message.Type == tea.KeyCtrlC {
+		return model, tea.Quit
+	}
+	if model.searching {
+		switch message.String() {
+		case "esc":
+			model.searching = false
+			model.search.Blur()
+			model.search.SetValue("")
+			model.query = ""
+			model.rebuildItems(false)
+			return model, nil
+		case "enter":
+			model.searching = false
+			model.search.Blur()
+			return model, nil
+		}
+		var command tea.Cmd
+		model.search, command = model.search.Update(message)
+		model.query = strings.TrimSpace(model.search.Value())
+		model.rebuildItems(false)
+		return model, command
+	}
+	if model.help {
+		if message.String() == "?" || message.String() == "esc" || message.String() == "q" {
+			model.help = false
+		}
+		return model, nil
+	}
+	if message.String() == "q" {
+		return model, tea.Quit
+	}
+	if message.String() == "?" {
+		model.help = true
+		return model, nil
+	}
+	if message.String() == "/" {
+		model.searching = true
+		model.focus = articlesPane
+		model.search.SetValue(model.query)
+		model.search.CursorEnd()
+		return model, model.search.Focus()
+	}
+	if message.String() == "tab" {
+		model.focus = (model.focus + 1) % 3
+		return model, nil
+	}
+	if message.String() == "shift+tab" {
+		model.focus = (model.focus + 2) % 3
+		return model, nil
+	}
+	if message.String() == "1" || message.String() == "2" || message.String() == "3" {
+		model.focus = int(message.String()[0] - '1')
+		return model, nil
+	}
+	if message.String() == "h" || message.Type == tea.KeyLeft {
+		model.focus = max(0, model.focus-1)
+		return model, nil
+	}
+	if message.String() == "l" || message.Type == tea.KeyRight {
+		model.focus = min(2, model.focus+1)
+		return model, nil
+	}
+	if message.String() == "a" {
+		model.sourceCursor = 0
+		model.rebuildItems(false)
+		model.focus = articlesPane
+		return model, nil
+	}
+	if message.String() == "r" {
+		index := -1
+		if model.sourceCursor > 0 {
+			index = model.sourceCursor - 1
+		}
+		model.status = "Refreshing…"
+		return model, tea.Batch(model.fetchCommands(index)...)
+	}
+	if message.String() == "o" {
+		if item, ok := model.currentItem(); ok && item.Link != "" {
+			model.read[item.ID] = true
+			return model, tea.Batch(openBrowser(item.Link), model.saveRead())
+		}
+		model.status = "This story has no article link."
+		return model, nil
+	}
+	if message.String() == "m" {
+		if item, ok := model.currentItem(); ok {
+			return model, model.markCurrent(!model.read[item.ID])
+		}
+		return model, nil
+	}
+	if message.String() == "[" || message.String() == "]" {
+		delta := -1
+		if message.String() == "]" {
+			delta = 1
+		}
+		return model.moveArticle(delta)
+	}
+	if message.String() == "enter" {
+		if model.focus == sourcesPane {
+			model.focus = articlesPane
+			return model, nil
+		}
+		if model.focus == articlesPane {
+			model.focus = readerPane
+			return model, model.markCurrent(true)
+		}
+		return model, nil
+	}
+	if message.String() == "g" {
+		switch model.focus {
+		case sourcesPane:
+			model.sourceCursor = 0
+			model.sourceOffset = 0
+			model.rebuildItems(false)
+		case articlesPane:
+			return model.setArticle(0)
+		case readerPane:
+			model.reader.GotoTop()
+		}
+		return model, nil
+	}
+	if message.String() == "G" {
+		switch model.focus {
+		case sourcesPane:
+			model.sourceCursor = len(model.sources)
+			model.ensureSourceVisible()
+			model.rebuildItems(false)
+		case articlesPane:
+			return model.setArticle(len(model.items) - 1)
+		case readerPane:
+			model.reader.GotoBottom()
+		}
+		return model, nil
+	}
+	if message.String() == "j" || message.Type == tea.KeyDown {
+		return model.move(1)
+	}
+	if message.String() == "k" || message.Type == tea.KeyUp {
+		return model.move(-1)
+	}
+	if key.Matches(message, key.NewBinding(key.WithKeys("pgdown", "ctrl+f"))) && model.focus == readerPane {
+		model.reader.HalfViewDown()
+		return model, nil
+	}
+	if key.Matches(message, key.NewBinding(key.WithKeys("pgup", "ctrl+b"))) && model.focus == readerPane {
+		model.reader.HalfViewUp()
+		return model, nil
+	}
+	return model, nil
+}
+
+func (model Model) move(delta int) (tea.Model, tea.Cmd) {
+	switch model.focus {
+	case sourcesPane:
+		model.sourceCursor = max(0, min(len(model.sources), model.sourceCursor+delta))
+		model.ensureSourceVisible()
+		model.rebuildItems(false)
+		return model, nil
+	case articlesPane:
+		return model.moveArticle(delta)
+	case readerPane:
+		if delta > 0 {
+			model.reader.LineDown(1)
+		} else {
+			model.reader.LineUp(1)
+		}
+	}
+	return model, nil
+}
+
+func (model Model) moveArticle(delta int) (tea.Model, tea.Cmd) {
+	return model.setArticle(model.articleCursor + delta)
+}
+
+func (model Model) setArticle(index int) (tea.Model, tea.Cmd) {
+	if len(model.items) == 0 {
+		return model, nil
+	}
+	model.articleCursor = max(0, min(len(model.items)-1, index))
+	model.ensureArticleVisible()
+	model.updateSelected()
+	return model, model.markCurrent(true)
+}
+
+func (model *Model) resizeReader() {
+	width := max(30, model.width-76)
+	if model.width < 118 {
+		width = max(30, model.width-46)
+	}
+	if model.width < 78 {
+		width = max(20, model.width-4)
+	}
+	height := max(5, model.height-10)
+	model.reader.Width = width
+	model.reader.Height = height
+}
+
+func (model *Model) ensureSourceVisible() {
+	visible := max(1, model.height-14)
+	if model.sourceCursor < model.sourceOffset {
+		model.sourceOffset = model.sourceCursor
+	}
+	if model.sourceCursor >= model.sourceOffset+visible {
+		model.sourceOffset = model.sourceCursor - visible + 1
+	}
+}
+
+func (model *Model) ensureArticleVisible() {
+	visible := max(1, (model.height-13)/3)
+	if model.articleCursor < model.articleOffset {
+		model.articleOffset = model.articleCursor
+	}
+	if model.articleCursor >= model.articleOffset+visible {
+		model.articleOffset = model.articleCursor - visible + 1
+	}
+}

@@ -1,0 +1,113 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"rsscli/internal/feed"
+)
+
+type Entry struct {
+	FetchedAt time.Time   `json:"fetched_at"`
+	UsedURL   string      `json:"used_url"`
+	Items     []feed.Item `json:"items"`
+}
+
+type diskCache struct {
+	Feeds map[string]Entry `json:"feeds"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	path string
+}
+
+func New() (*Store, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(base, "rsscli")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return nil, err
+	}
+	return &Store{path: path}, nil
+}
+
+func (store *Store) LoadFeeds() map[string]Entry {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.loadFeeds()
+}
+
+func (store *Store) loadFeeds() map[string]Entry {
+	data, err := os.ReadFile(filepath.Join(store.path, "feeds.json"))
+	if err != nil {
+		return map[string]Entry{}
+	}
+	var cached diskCache
+	if json.Unmarshal(data, &cached) != nil || cached.Feeds == nil {
+		return map[string]Entry{}
+	}
+	return cached.Feeds
+}
+
+func (store *Store) SaveFeed(result feed.Result) error {
+	if result.Err != nil {
+		return nil
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	feeds := store.loadFeeds()
+	feeds[result.Source.ID] = Entry{FetchedAt: time.Now(), UsedURL: result.UsedURL, Items: result.Items}
+	return writeJSON(filepath.Join(store.path, "feeds.json"), diskCache{Feeds: feeds})
+}
+
+func (store *Store) LoadRead() map[string]bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.loadRead()
+}
+
+func (store *Store) loadRead() map[string]bool {
+	data, err := os.ReadFile(filepath.Join(store.path, "read.json"))
+	if err != nil {
+		return map[string]bool{}
+	}
+	var read map[string]bool
+	if json.Unmarshal(data, &read) != nil || read == nil {
+		return map[string]bool{}
+	}
+	return read
+}
+
+func (store *Store) SaveRead(read map[string]bool) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	copyOfRead := make(map[string]bool, len(read))
+	for id, value := range read {
+		if value {
+			copyOfRead[id] = true
+		}
+	}
+	return writeJSON(filepath.Join(store.path, "read.json"), copyOfRead)
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		return errors.Join(err, os.Remove(temporary))
+	}
+	return nil
+}

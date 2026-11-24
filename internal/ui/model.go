@@ -1,0 +1,248 @@
+package ui
+
+import (
+	"fmt"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"rsscli/internal/feed"
+	"rsscli/internal/store"
+)
+
+const (
+	sourcesPane = iota
+	articlesPane
+	readerPane
+)
+
+type Model struct {
+	version string
+	client  *feed.Client
+	store   *store.Store
+	sources []feed.Source
+
+	results map[string]feed.Result
+	loading map[string]bool
+	read    map[string]bool
+	items   []feed.Item
+
+	focus         int
+	sourceCursor  int
+	sourceOffset  int
+	articleCursor int
+	articleOffset int
+	selectedID    string
+
+	reader    viewport.Model
+	search    textinput.Model
+	spinner   spinner.Model
+	searching bool
+	query     string
+	help      bool
+	ready     bool
+	width     int
+	height    int
+	status    string
+}
+
+type localMsg struct {
+	entries map[string]store.Entry
+	read    map[string]bool
+}
+
+type fetchMsg struct{ result feed.Result }
+type openMsg struct{ err error }
+type savedReadMsg struct{ err error }
+
+func New(version string, storage *store.Store) Model {
+	input := textinput.New()
+	input.Placeholder = "Search stories…"
+	input.Prompt = "/ "
+	input.CharLimit = 120
+	input.TextStyle = titleStyle
+	reader := viewport.New(60, 20)
+	reader.YPosition = 0
+	spin := spinner.New()
+	spin.Spinner = spinner.Dot
+	spin.Style = accentStyle
+	return Model{
+		version: version, client: feed.NewClient(), store: storage, sources: feed.Catalog(),
+		results: make(map[string]feed.Result), loading: make(map[string]bool), read: make(map[string]bool),
+		focus: articlesPane, reader: reader, search: input, spinner: spin,
+		status: "Loading cached stories and refreshing feeds…",
+	}
+}
+
+func Run(version string) error {
+	storage, err := store.New()
+	if err != nil {
+		return fmt.Errorf("initialize cache: %w", err)
+	}
+	program := tea.NewProgram(New(version, storage), tea.WithAltScreen())
+	_, err = program.Run()
+	return err
+}
+
+func (model Model) Init() tea.Cmd {
+	commands := []tea.Cmd{model.loadLocal, model.spinner.Tick}
+	commands = append(commands, model.fetchCommands(-1)...)
+	return tea.Batch(commands...)
+}
+
+func (model Model) loadLocal() tea.Msg {
+	return localMsg{entries: model.store.LoadFeeds(), read: model.store.LoadRead()}
+}
+
+func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
+	var commands []tea.Cmd
+	for index, source := range model.sources {
+		if sourceIndex >= 0 && sourceIndex != index {
+			continue
+		}
+		model.loading[source.ID] = true
+		commands = append(commands, model.fetch(source))
+	}
+	return commands
+}
+
+func (model Model) fetch(source feed.Source) tea.Cmd {
+	return func() tea.Msg { return fetchMsg{result: model.client.Fetch(source)} }
+}
+
+func (model Model) saveFeed(result feed.Result) tea.Cmd {
+	return func() tea.Msg {
+		_ = model.store.SaveFeed(result)
+		return nil
+	}
+}
+
+func (model Model) saveRead() tea.Cmd {
+	copyOfRead := make(map[string]bool, len(model.read))
+	for id, read := range model.read {
+		copyOfRead[id] = read
+	}
+	return func() tea.Msg {
+		return savedReadMsg{err: model.store.SaveRead(copyOfRead)}
+	}
+}
+
+func openBrowser(url string) tea.Cmd {
+	return func() tea.Msg {
+		var command *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			command = exec.Command("open", url)
+		case "windows":
+			command = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+		default:
+			command = exec.Command("xdg-open", url)
+		}
+		return openMsg{err: command.Run()}
+	}
+}
+
+func (model *Model) rebuildItems(keepSelection bool) {
+	previousID := model.selectedID
+	model.items = model.items[:0]
+	for _, result := range model.results {
+		if result.Source.ID == "" || result.Err != nil && len(result.Items) == 0 {
+			continue
+		}
+		if model.sourceCursor > 0 && model.sources[model.sourceCursor-1].ID != result.Source.ID {
+			continue
+		}
+		for _, item := range result.Items {
+			if model.query != "" && !matches(item, result.Source, model.query) {
+				continue
+			}
+			model.items = append(model.items, item)
+		}
+	}
+	feed.Sort(model.items)
+	if !keepSelection {
+		model.articleCursor = 0
+		model.articleOffset = 0
+		model.selectedID = ""
+	} else if previousID != "" {
+		for index, item := range model.items {
+			if item.ID == previousID {
+				model.articleCursor = index
+				break
+			}
+		}
+	}
+	if model.articleCursor >= len(model.items) {
+		model.articleCursor = max(0, len(model.items)-1)
+	}
+	model.ensureArticleVisible()
+	model.updateSelected()
+}
+
+func matches(item feed.Item, source feed.Source, query string) bool {
+	haystack := strings.ToLower(strings.Join([]string{item.Title, item.Summary, item.Author, source.Name, source.Channel}, " "))
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(haystack, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func (model *Model) updateSelected() {
+	if len(model.items) == 0 {
+		model.selectedID = ""
+		model.reader.SetContent(model.welcomeText())
+		return
+	}
+	item := model.items[model.articleCursor]
+	changed := model.selectedID != item.ID
+	model.selectedID = item.ID
+	model.reader.SetContent(model.articleText(item))
+	if changed {
+		model.reader.GotoTop()
+	}
+}
+
+func (model Model) currentItem() (feed.Item, bool) {
+	if model.articleCursor < 0 || model.articleCursor >= len(model.items) {
+		return feed.Item{}, false
+	}
+	return model.items[model.articleCursor], true
+}
+
+func (model *Model) markCurrent(read bool) tea.Cmd {
+	if item, ok := model.currentItem(); ok {
+		model.read[item.ID] = read
+		return model.saveRead()
+	}
+	return nil
+}
+
+func relativeTime(value time.Time) string {
+	if value.IsZero() {
+		return "undated"
+	}
+	elapsed := time.Since(value)
+	if elapsed < 0 {
+		return value.Local().Format("02 Jan 15:04")
+	}
+	switch {
+	case elapsed < time.Minute:
+		return "now"
+	case elapsed < time.Hour:
+		return fmt.Sprintf("%dm ago", int(elapsed.Minutes()))
+	case elapsed < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(elapsed.Hours()))
+	case elapsed < 7*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(elapsed.Hours()/24))
+	default:
+		return value.Local().Format("02 Jan 2006")
+	}
+}
