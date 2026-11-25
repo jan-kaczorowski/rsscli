@@ -70,15 +70,18 @@ USAGE
 INTERACTIVE KEYS
   j/k or arrows             Move; scroll in the reader
   h/l or left/right         Switch panes
-  tab / 1 2 3               Cycle / jump to a pane
-  enter                     Select a feed or focus an article
+  tab / shift-tab           Cycle source tabs
+  1 2 3                     Focus tabs, triage, or reader
+  enter                     Select a tab or focus an article
   /                         Global search across every source
   f                         Filter stories in the current source
   e                         Edit and reload the source catalog
   r                         Refresh the selected feed (or all feeds)
   o                         Open the original article in your browser
   M                         Fetch and cache full article text
-  m                         Mark an article read or unread
+  m                         Toggle full article / feed summary
+  u                         Mark an article read or unread
+  i                         Toggle source perspective notes
   [ ]                       Previous / next article
   g / G                     Top / bottom
   ?                         Help

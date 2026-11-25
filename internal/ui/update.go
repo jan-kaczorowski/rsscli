@@ -17,6 +17,8 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.width, model.height = message.Width, message.Height
 		model.ready = true
 		model.resizeReader()
+		model.ensureSourceVisible()
+		model.ensureArticleVisible()
 		model.updateSelected()
 		return model, nil
 	case localMsg:
@@ -51,6 +53,13 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if model.globalActive {
 			model.filterGlobal()
 		}
+		if len(model.loading) == 0 && result.Err == nil {
+			if model.failedCount() == 0 {
+				model.status = ""
+			} else {
+				model.status = fmt.Sprintf("%d feeds unavailable; cached stories remain.", model.failedCount())
+			}
+		}
 		if result.Err == nil {
 			return model, model.saveFeed(result)
 		}
@@ -77,6 +86,7 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.remote[message.id] = message.article
 		model.status = fmt.Sprintf("Full article loaded · %d words", len(strings.Fields(message.article.Text)))
 		if item, ok := model.currentItem(); ok && item.ID == message.id {
+			model.showSummary = false
 			model.updateSelected()
 		}
 		return model, model.saveRemote(message.id, message.article)
@@ -161,12 +171,10 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, model.search.Focus()
 	}
 	if message.String() == "tab" {
-		model.focus = (model.focus + 1) % 3
-		return model, nil
+		return model.cycleSource(1)
 	}
 	if message.String() == "shift+tab" {
-		model.focus = (model.focus + 2) % 3
-		return model, nil
+		return model.cycleSource(-1)
 	}
 	if message.String() == "1" || message.String() == "2" || message.String() == "3" {
 		model.focus = int(message.String()[0] - '1')
@@ -186,6 +194,8 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "a" {
 		model.sourceCursor = 0
+		model.sourceOffset = 0
+		model.status = ""
 		model.rebuildItems(false)
 		model.focus = articlesPane
 		return model, nil
@@ -230,8 +240,27 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "m" {
 		if item, ok := model.currentItem(); ok {
+			if _, cached := model.remote[item.ID]; !cached {
+				model.status = "No downloaded article yet. Press M to fetch it."
+				return model, nil
+			}
+			model.showSummary = !model.showSummary
+			model.updateSelected()
+			model.reader.GotoTop()
+			model.status = ""
+			return model, nil
+		}
+		return model, nil
+	}
+	if message.String() == "u" {
+		if item, ok := model.currentItem(); ok {
+			model.status = ""
 			return model, model.markCurrent(!model.read[item.ID])
 		}
+		return model, nil
+	}
+	if message.String() == "i" {
+		model.sourceInfo = !model.sourceInfo
 		return model, nil
 	}
 	if message.String() == "[" || message.String() == "]" {
@@ -295,11 +324,22 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return model, nil
 }
 
+func (model Model) cycleSource(delta int) (tea.Model, tea.Cmd) {
+	count := len(model.sources) + 1
+	model.sourceCursor = (model.sourceCursor + delta + count) % count
+	model.ensureSourceVisible()
+	model.rebuildItems(false)
+	model.focus = articlesPane
+	model.status = ""
+	return model, nil
+}
+
 func (model Model) move(delta int) (tea.Model, tea.Cmd) {
 	switch model.focus {
 	case sourcesPane:
 		model.sourceCursor = max(0, min(len(model.sources), model.sourceCursor+delta))
 		model.ensureSourceVisible()
+		model.status = ""
 		model.rebuildItems(false)
 		return model, nil
 	case articlesPane:
@@ -323,36 +363,31 @@ func (model Model) setArticle(index int) (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	model.articleCursor = max(0, min(len(model.items)-1, index))
+	model.status = ""
 	model.ensureArticleVisible()
 	model.updateSelected()
 	return model, model.markCurrent(true)
 }
 
 func (model *Model) resizeReader() {
-	width := max(30, model.width-76)
-	if model.width < 118 {
-		width = max(30, model.width-46)
+	height := max(5, model.height-model.storyRows()-6)
+	width := max(20, model.width-4)
+	if model.width >= 92 && height >= 18 {
+		width = max(30, model.width*2/3-4)
 	}
-	if model.width < 78 {
-		width = max(20, model.width-4)
-	}
-	height := max(5, model.height-10)
 	model.reader.Width = width
 	model.reader.Height = height
 }
 
 func (model *Model) ensureSourceVisible() {
-	visible := max(1, model.height-14)
-	if model.sourceCursor < model.sourceOffset {
-		model.sourceOffset = model.sourceCursor
-	}
-	if model.sourceCursor >= model.sourceOffset+visible {
-		model.sourceOffset = model.sourceCursor - visible + 1
+	model.sourceOffset = max(0, min(model.sourceOffset, model.sourceCursor))
+	for !model.tabVisible(model.sourceCursor, model.sourceOffset) {
+		model.sourceOffset++
 	}
 }
 
 func (model *Model) ensureArticleVisible() {
-	visible := max(1, (model.height-13)/3)
+	visible := model.storyRows()
 	if model.articleCursor < model.articleOffset {
 		model.articleOffset = model.articleCursor
 	}

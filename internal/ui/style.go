@@ -13,6 +13,8 @@ const (
 	colorAmber      = "#E0AF68"
 	colorRed        = "#F7768E"
 	colorBlue       = "#7AA2F7"
+	colorPurple     = "#BB9AF7"
+	colorGreen      = "#9ECE6A"
 	colorSelection  = "#283457"
 )
 
@@ -28,11 +30,4 @@ var (
 	selectedStyle     = lipgloss.NewStyle().Background(lipgloss.Color(colorSelection)).Foreground(lipgloss.Color(colorBright))
 	articleTitleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colorText)).Bold(true)
 	logoStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBlue)).Bold(true)
-	keyStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBackground)).Background(lipgloss.Color(colorBlue)).Bold(true)
 )
-
-var bigLogo = []string{
-	"█▀▀█ █▀▀ █▀▀   █▀▀ █   █",
-	"█▀▄▀ ▀▀█ ▀▀█   █   █   █",
-	"▀ ▀▀ ▀▀▀ ▀▀▀   ▀▀▀ ▀▀▀ ▀",
-}

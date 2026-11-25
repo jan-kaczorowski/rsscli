@@ -54,6 +54,8 @@ type Model struct {
 	globalCursor int
 	globalOffset int
 	query        string
+	showSummary  bool
+	sourceInfo   bool
 	help         bool
 	ready        bool
 	width        int
@@ -246,6 +248,8 @@ func (model *Model) updateSelected() {
 	model.selectedID = item.ID
 	model.reader.SetContent(model.articleText(item))
 	if changed {
+		model.showSummary = false
+		model.sourceInfo = false
 		model.reader.GotoTop()
 	}
 }
