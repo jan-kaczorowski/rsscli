@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"rsscli/internal/article"
 	"rsscli/internal/feed"
 	"rsscli/internal/store"
 )
@@ -23,15 +24,18 @@ const (
 )
 
 type Model struct {
-	version string
-	client  *feed.Client
-	store   *store.Store
-	sources []feed.Source
+	version       string
+	client        *feed.Client
+	articleClient *article.Client
+	store         *store.Store
+	sources       []feed.Source
 
-	results map[string]feed.Result
-	loading map[string]bool
-	read    map[string]bool
-	items   []feed.Item
+	results       map[string]feed.Result
+	loading       map[string]bool
+	remote        map[string]article.Article
+	remoteLoading map[string]bool
+	read          map[string]bool
+	items         []feed.Item
 
 	focus         int
 	sourceCursor  int
@@ -40,42 +44,59 @@ type Model struct {
 	articleOffset int
 	selectedID    string
 
-	reader    viewport.Model
-	search    textinput.Model
-	spinner   spinner.Model
-	searching bool
-	query     string
-	help      bool
-	ready     bool
-	width     int
-	height    int
-	status    string
+	reader       viewport.Model
+	search       textinput.Model
+	globalInput  textinput.Model
+	spinner      spinner.Model
+	searching    bool
+	globalActive bool
+	globalItems  []feed.Item
+	globalCursor int
+	globalOffset int
+	query        string
+	help         bool
+	ready        bool
+	width        int
+	height       int
+	status       string
 }
 
 type localMsg struct {
-	entries map[string]store.Entry
-	read    map[string]bool
+	entries  map[string]store.Entry
+	read     map[string]bool
+	articles map[string]article.Article
 }
 
 type fetchMsg struct{ result feed.Result }
+type remoteMsg struct {
+	id      string
+	article article.Article
+	err     error
+}
 type openMsg struct{ err error }
 type savedReadMsg struct{ err error }
 
-func New(version string, storage *store.Store) Model {
+func New(version string, storage *store.Store, sources []feed.Source) Model {
 	input := textinput.New()
-	input.Placeholder = "Search stories…"
+	input.Placeholder = "Filter the current source…"
 	input.Prompt = "/ "
 	input.CharLimit = 120
 	input.TextStyle = titleStyle
+	globalInput := textinput.New()
+	globalInput.Placeholder = "Search every source, title, summary, and author…"
+	globalInput.Prompt = "> "
+	globalInput.CharLimit = 120
+	globalInput.TextStyle = titleStyle
 	reader := viewport.New(60, 20)
 	reader.YPosition = 0
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	spin.Style = accentStyle
 	return Model{
-		version: version, client: feed.NewClient(), store: storage, sources: feed.Catalog(),
-		results: make(map[string]feed.Result), loading: make(map[string]bool), read: make(map[string]bool),
-		focus: articlesPane, reader: reader, search: input, spinner: spin,
+		version: version, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
+		results: make(map[string]feed.Result), loading: make(map[string]bool), remote: make(map[string]article.Article),
+		remoteLoading: make(map[string]bool), read: make(map[string]bool),
+		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, spinner: spin,
 		status: "Loading cached stories and refreshing feeds…",
 	}
 }
@@ -85,7 +106,11 @@ func Run(version string) error {
 	if err != nil {
 		return fmt.Errorf("initialize cache: %w", err)
 	}
-	program := tea.NewProgram(New(version, storage), tea.WithAltScreen())
+	sources, err := feed.LoadCatalog()
+	if err != nil {
+		return fmt.Errorf("load sources: %w", err)
+	}
+	program := tea.NewProgram(New(version, storage, sources), tea.WithAltScreen())
 	_, err = program.Run()
 	return err
 }
@@ -97,7 +122,7 @@ func (model Model) Init() tea.Cmd {
 }
 
 func (model Model) loadLocal() tea.Msg {
-	return localMsg{entries: model.store.LoadFeeds(), read: model.store.LoadRead()}
+	return localMsg{entries: model.store.LoadFeeds(), read: model.store.LoadRead(), articles: model.store.LoadArticles()}
 }
 
 func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
@@ -133,6 +158,20 @@ func (model Model) saveRead() tea.Cmd {
 	}
 }
 
+func (model Model) fetchRemote(item feed.Item) tea.Cmd {
+	return func() tea.Msg {
+		full, err := model.articleClient.Fetch(item.Link)
+		return remoteMsg{id: item.ID, article: full, err: err}
+	}
+}
+
+func (model Model) saveRemote(id string, full article.Article) tea.Cmd {
+	return func() tea.Msg {
+		_ = model.store.SaveArticle(id, full)
+		return nil
+	}
+}
+
 func openBrowser(url string) tea.Cmd {
 	return func() tea.Msg {
 		var command *exec.Cmd
@@ -151,15 +190,16 @@ func openBrowser(url string) tea.Cmd {
 func (model *Model) rebuildItems(keepSelection bool) {
 	previousID := model.selectedID
 	model.items = model.items[:0]
-	for _, result := range model.results {
-		if result.Source.ID == "" || result.Err != nil && len(result.Items) == 0 {
+	for _, source := range model.sources {
+		result, exists := model.results[source.ID]
+		if !exists || result.Err != nil && len(result.Items) == 0 {
 			continue
 		}
 		if model.sourceCursor > 0 && model.sources[model.sourceCursor-1].ID != result.Source.ID {
 			continue
 		}
 		for _, item := range result.Items {
-			if model.query != "" && !matches(item, result.Source, model.query) {
+			if model.query != "" && !matches(item, source, model.query) {
 				continue
 			}
 			model.items = append(model.items, item)
@@ -208,6 +248,15 @@ func (model *Model) updateSelected() {
 	if changed {
 		model.reader.GotoTop()
 	}
+}
+
+func (model Model) sourceByID(id string) feed.Source {
+	for _, source := range model.sources {
+		if source.ID == id {
+			return source
+		}
+	}
+	return feed.Source{ID: id, Name: id}
 }
 
 func (model Model) currentItem() (feed.Item, bool) {

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"rsscli/internal/article"
 	"rsscli/internal/feed"
 )
 
@@ -95,6 +96,35 @@ func (store *Store) SaveRead(read map[string]bool) error {
 		}
 	}
 	return writeJSON(filepath.Join(store.path, "read.json"), copyOfRead)
+}
+
+func (store *Store) LoadArticles() map[string]article.Article {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	data, err := os.ReadFile(filepath.Join(store.path, "articles.json"))
+	if err != nil {
+		return map[string]article.Article{}
+	}
+	var articles map[string]article.Article
+	if json.Unmarshal(data, &articles) != nil || articles == nil {
+		return map[string]article.Article{}
+	}
+	return articles
+}
+
+func (store *Store) SaveArticle(id string, full article.Article) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	articles := map[string]article.Article{}
+	data, err := os.ReadFile(filepath.Join(store.path, "articles.json"))
+	if err == nil {
+		_ = json.Unmarshal(data, &articles)
+	}
+	if articles == nil {
+		articles = map[string]article.Article{}
+	}
+	articles[id] = full
+	return writeJSON(filepath.Join(store.path, "articles.json"), articles)
 }
 
 func writeJSON(path string, value any) error {

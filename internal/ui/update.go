@@ -21,14 +21,18 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, nil
 	case localMsg:
 		model.read = message.read
+		model.remote = message.articles
 		for id, entry := range message.entries {
 			if current, exists := model.results[id]; exists && !current.FromCache && current.Err == nil {
 				continue
 			}
-			source := feed.ByID(id)
+			source := model.sourceByID(id)
 			model.results[id] = feed.Result{Source: source, Items: entry.Items, UsedURL: entry.UsedURL, FromCache: true}
 		}
 		model.rebuildItems(false)
+		if model.globalActive {
+			model.filterGlobal()
+		}
 		model.status = "Cached stories ready; live feeds are refreshing."
 		return model, nil
 	case fetchMsg:
@@ -44,12 +48,40 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		model.results[result.Source.ID] = result
 		model.rebuildItems(true)
+		if model.globalActive {
+			model.filterGlobal()
+		}
 		if result.Err == nil {
 			return model, model.saveFeed(result)
 		}
 		return model, nil
+	case sourcesEditedMsg:
+		if message.err != nil {
+			model.status = "Sources were not reloaded: " + message.err.Error()
+			return model, nil
+		}
+		model.sources = message.sources
+		model.sourceCursor, model.sourceOffset = 0, 0
+		model.loading = make(map[string]bool)
+		model.rebuildItems(false)
+		model.status = fmt.Sprintf("Reloaded %d sources; refreshing…", len(model.sources))
+		commands := []tea.Cmd{model.loadLocal}
+		commands = append(commands, model.fetchCommands(-1)...)
+		return model, tea.Batch(commands...)
+	case remoteMsg:
+		delete(model.remoteLoading, message.id)
+		if message.err != nil {
+			model.status = "Full article: " + message.err.Error()
+			return model, nil
+		}
+		model.remote[message.id] = message.article
+		model.status = fmt.Sprintf("Full article loaded · %d words", len(strings.Fields(message.article.Text)))
+		if item, ok := model.currentItem(); ok && item.ID == message.id {
+			model.updateSelected()
+		}
+		return model, model.saveRemote(message.id, message.article)
 	case spinner.TickMsg:
-		if len(model.loading) > 0 {
+		if len(model.loading) > 0 || len(model.remoteLoading) > 0 {
 			var command tea.Cmd
 			model.spinner, command = model.spinner.Update(message)
 			return model, command
@@ -76,6 +108,9 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.Type == tea.KeyCtrlC {
 		return model, tea.Quit
+	}
+	if model.globalActive {
+		return model.handleGlobalKey(message)
 	}
 	if model.searching {
 		switch message.String() {
@@ -111,6 +146,14 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	if message.String() == "/" {
+		model.globalActive = true
+		model.globalInput.SetValue("")
+		model.globalCursor = 0
+		model.globalOffset = 0
+		model.filterGlobal()
+		return model, model.globalInput.Focus()
+	}
+	if message.String() == "f" {
 		model.searching = true
 		model.focus = articlesPane
 		model.search.SetValue(model.query)
@@ -137,6 +180,10 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		model.focus = min(2, model.focus+1)
 		return model, nil
 	}
+	if message.String() == "e" {
+		model.status = "Editing sources… save and exit the editor to reload."
+		return model, editSourceCatalog()
+	}
 	if message.String() == "a" {
 		model.sourceCursor = 0
 		model.rebuildItems(false)
@@ -153,8 +200,30 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "o" {
 		if item, ok := model.currentItem(); ok && item.Link != "" {
+			link := item.Link
+			if full, cached := model.remote[item.ID]; cached && full.URL != "" {
+				link = full.URL
+			}
 			model.read[item.ID] = true
-			return model, tea.Batch(openBrowser(item.Link), model.saveRead())
+			return model, tea.Batch(openBrowser(link), model.saveRead())
+		}
+		model.status = "This story has no article link."
+		return model, nil
+	}
+	if message.String() == "M" {
+		if item, ok := model.currentItem(); ok && item.Link != "" {
+			if _, cached := model.remote[item.ID]; cached {
+				model.status = "Full article already cached."
+				return model, nil
+			}
+			if model.remoteLoading[item.ID] {
+				model.status = "Full article is already loading…"
+				return model, nil
+			}
+			model.remoteLoading[item.ID] = true
+			model.status = "Fetching full article from the publisher…"
+			model.updateSelected()
+			return model, tea.Batch(model.fetchRemote(item), model.spinner.Tick)
 		}
 		model.status = "This story has no article link."
 		return model, nil

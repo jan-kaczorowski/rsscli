@@ -3,16 +3,17 @@ package feed
 import "fmt"
 
 type Source struct {
-	ID       string
-	Name     string
-	Channel  string
-	Region   string
-	URLs     []string
-	Note     string
-	Delivery string
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Channel  string   `json:"channel"`
+	Region   string   `json:"region"`
+	URLs     []string `json:"urls"`
+	Note     string   `json:"note"`
+	Delivery string   `json:"delivery"`
+	Disabled bool     `json:"disabled,omitempty"`
 }
 
-func Catalog() []Source {
+func BuiltinCatalog() []Source {
 	return []Source{
 		{
 			ID: "reuters-world", Name: "Reuters", Channel: "World", Region: "Global",
@@ -114,19 +115,14 @@ func Catalog() []Source {
 }
 
 func Find(id string) (Source, error) {
-	for _, source := range Catalog() {
+	sources, err := LoadCatalog()
+	if err != nil {
+		return Source{}, err
+	}
+	for _, source := range sources {
 		if source.ID == id {
 			return source, nil
 		}
 	}
 	return Source{}, fmt.Errorf("unknown feed %q (run rsscli feeds)", id)
-}
-
-func ByID(id string) Source {
-	for _, source := range Catalog() {
-		if source.ID == id {
-			return source
-		}
-	}
-	return Source{}
 }

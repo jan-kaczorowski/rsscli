@@ -16,6 +16,9 @@ func (model Model) View() string {
 	if model.help {
 		return model.helpView()
 	}
+	if model.globalActive {
+		return model.globalSearchView()
+	}
 	header := model.headerView()
 	footer := model.footerView()
 	bodyHeight := max(6, model.height-lipgloss.Height(header)-lipgloss.Height(footer))
@@ -86,7 +89,7 @@ func panel(width, height int, focused bool, content string) string {
 
 func (model Model) sourcesView(width, height int) string {
 	contentWidth := max(8, width-4)
-	lines := []string{titleStyle.Render("SOURCES"), mutedStyle.Render("a: all · r: refresh"), ""}
+	lines := []string{titleStyle.Render("SOURCES"), mutedStyle.Render("a: all · e: edit"), ""}
 	visible := max(1, height-5)
 	start := min(model.sourceOffset, len(model.sources))
 	end := min(len(model.sources)+1, start+visible)
@@ -153,7 +156,7 @@ func (model Model) articlesView(width, height int) string {
 	end := min(len(model.items), start+visible)
 	for index := start; index < end; index++ {
 		item := model.items[index]
-		source := feed.ByID(item.SourceID)
+		source := model.sourceByID(item.SourceID)
 		unread := "•"
 		if model.read[item.ID] {
 			unread = " "
@@ -181,13 +184,13 @@ func (model Model) articlesView(width, height int) string {
 func (model Model) readerView(width, height int) string {
 	model.reader.Width = max(1, width-4)
 	model.reader.Height = max(1, height-4)
-	content := titleStyle.Render("READER") + mutedStyle.Render("  o: original") + "\n" + model.reader.View()
+	content := titleStyle.Render("READER") + mutedStyle.Render("  M: full · o: original") + "\n" + model.reader.View()
 	return panel(width, height, model.focus == readerPane, content)
 }
 
 func (model Model) articleText(item feed.Item) string {
 	width := max(20, model.reader.Width-2)
-	source := feed.ByID(item.SourceID)
+	source := model.sourceByID(item.SourceID)
 	lines := []string{accentStyle.Render(strings.ToUpper(source.Name + " / " + source.Channel)), ""}
 	lines = append(lines, titleStyle.Render(joinLines(wrap(item.Title, width))))
 	meta := relativeTime(item.Published)
@@ -197,29 +200,41 @@ func (model Model) articleText(item feed.Item) string {
 	if item.Author != "" {
 		meta += " · " + item.Author
 	}
-	lines = append(lines, "", mutedStyle.Render(joinLines(wrap(meta, width))), "", mutedStyle.Render(strings.Repeat("─", min(width, 56))), "")
 	body := item.Content
 	if body == "" {
 		body = item.Summary
 	}
+	if full, cached := model.remote[item.ID]; cached {
+		body = full.Text
+		if full.Byline != "" {
+			meta = strings.TrimSuffix(meta, " · "+item.Author) + " · " + full.Byline
+		}
+	}
+	lines = append(lines, "", mutedStyle.Render(joinLines(wrap(meta, width))), "", mutedStyle.Render(strings.Repeat("─", min(width, 56))), "")
+	if _, cached := model.remote[item.ID]; cached {
+		lines = append(lines, accentStyle.Render("FULL ARTICLE · CACHED AFTER DOWNLOAD"), "")
+	}
 	if body != "" {
 		lines = append(lines, joinLines(wrap(body, width)))
 	} else {
-		lines = append(lines, mutedStyle.Render("This feed supplies a headline only."))
+		lines = append(lines, mutedStyle.Render("This feed supplies a headline only. Press M to fetch the full article."))
+	}
+	if model.remoteLoading[item.ID] {
+		lines = append(lines, "", accentStyle.Render(model.spinner.View()+" Fetching full article from the publisher…"))
 	}
 	lines = append(lines, "", mutedStyle.Render(strings.Repeat("─", min(width, 56))), "", amberStyle.Render("ABOUT THIS SOURCE"))
 	lines = append(lines, mutedStyle.Render(joinLines(wrap(source.Note, width))), "", mutedStyle.Render(joinLines(wrap(source.Delivery, width))))
 	if item.Link != "" {
-		lines = append(lines, "", accentStyle.Render("Press o to open the original article."))
+		lines = append(lines, "", accentStyle.Render("M: fetch full article · o: open original"))
 	}
 	return joinLines(lines)
 }
 
 func (model Model) welcomeText() string {
 	width := max(20, model.reader.Width-2)
-	text := "Choose a source or browse all stories. The reader shows whatever text a feed makes available; press o for the publisher's full article."
+	text := "Choose a source or browse all stories. The reader shows feed text; press M to download the publisher's full article when available, or o to open it in a browser."
 	if model.query != "" {
-		text = "No stories match “" + model.query + "”. Press / and then Esc to clear the filter."
+		text = "No stories match “" + model.query + "”. Press f and then Esc to clear the filter."
 	}
 	lines := []string{titleStyle.Render("BUILD YOUR FACT BASELINE"), "", joinLines(wrap(text, width)), "", amberStyle.Render("A BETTER READING HABIT"), ""}
 	lines = append(lines, mutedStyle.Render(joinLines(wrap("Start with Reuters or AP for what happened. Compare BBC or DW for international framing, then add Sixth Tone, Caixin, SCMP, or The Straits Times for detail and regional perspective. No source is bias-free.", width))))
@@ -235,7 +250,7 @@ func (model Model) footerView() string {
 		status = mutedStyle.Render(truncate(model.status, width-2))
 	}
 	keys := keyStyle.Render(" ? ") + mutedStyle.Render(" help  ") +
-		keyStyle.Render(" / ") + mutedStyle.Render(" search  ") +
+		keyStyle.Render(" / ") + mutedStyle.Render(" global  ") +
 		keyStyle.Render(" o ") + mutedStyle.Render(" open  ") +
 		keyStyle.Render(" r ") + mutedStyle.Render(" refresh  ") +
 		keyStyle.Render(" q ") + mutedStyle.Render(" quit")
@@ -252,10 +267,13 @@ g / G            Top / bottom
 [ / ]            Previous / next story
 
 ACTIONS
-/                Search; Esc clears
+/                Global story search
+f                Filter current source
+e                Edit sources in $EDITOR
 a                All sources
 r                Refresh selected / all
 o                Open original article
+M                Fetch full article text
 m                Toggle read state
 pgup / pgdn      Scroll reader faster
 q                Quit`
@@ -269,7 +287,7 @@ SCMP             Hong Kong / China view
 Straits Times    Southeast Asian view
 CMP              Chinese media analysis
 
-Headline-only feeds intentionally link out for full text.
+M downloads full text when the publisher permits it.
 A failed live refresh leaves cached stories available.
 Source notes appear beneath every article.`
 	if model.width < 100 {
@@ -295,8 +313,8 @@ func (model Model) failedCount() int {
 
 func (model Model) totalCached() int {
 	total := 0
-	for _, result := range model.results {
-		total += len(result.Items)
+	for _, source := range model.sources {
+		total += len(model.results[source.ID].Items)
 	}
 	return total
 }

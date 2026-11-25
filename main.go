@@ -3,16 +3,18 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"rsscli/internal/article"
 	"rsscli/internal/feed"
 	"rsscli/internal/ui"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,11 +35,18 @@ func run(args []string) error {
 		fmt.Println("rsscli", version)
 		return nil
 	case "feeds":
-		printFeeds()
-		return nil
+		return printFeeds()
+	case "sources":
+		path, err := feed.ConfigPath()
+		if err == nil {
+			fmt.Println(path)
+		}
+		return err
+	case "edit-sources":
+		return editSources()
 	case "read":
-		if len(args) < 2 || len(args) > 3 {
-			return fmt.Errorf("usage: rsscli read FEED [ARTICLE]")
+		if len(args) < 2 || len(args) > 4 {
+			return fmt.Errorf("usage: rsscli read FEED [ARTICLE] [--full]")
 		}
 		return read(args[1], args[2:])
 	default:
@@ -50,9 +59,12 @@ func usage() {
 
 USAGE
   rsscli                    Open the interactive reader
-  rsscli feeds              List the curated feeds and their IDs
+  rsscli feeds              List enabled feeds and their IDs
+  rsscli sources            Print the editable source configuration path
+  rsscli edit-sources       Edit sources in $EDITOR
   rsscli read FEED          Fetch and list current articles
   rsscli read FEED N        Read article N without opening the TUI
+  rsscli read FEED N --full Fetch and read the publisher's full article
   rsscli version            Print the version
 
 INTERACTIVE KEYS
@@ -60,31 +72,62 @@ INTERACTIVE KEYS
   h/l or left/right         Switch panes
   tab / 1 2 3               Cycle / jump to a pane
   enter                     Select a feed or focus an article
-  /                         Search titles, summaries, and sources
+  /                         Global search across every source
+  f                         Filter stories in the current source
+  e                         Edit and reload the source catalog
   r                         Refresh the selected feed (or all feeds)
   o                         Open the original article in your browser
+  M                         Fetch and cache full article text
   m                         Mark an article read or unread
   [ ]                       Previous / next article
   g / G                     Top / bottom
   ?                         Help
   q                         Quit
 
-Headline-only feeds open the publisher for the full story. Cached feeds remain
-available offline. Reuters, AP, and Caixin use labeled fallbacks when their
-legacy or restricted endpoints are unavailable.
+Headline-only feeds can fetch publisher text with M when the site permits it.
+Cached feeds and downloaded articles remain available offline. Reuters, AP,
+and Caixin use labeled fallbacks when legacy or restricted endpoints fail.
 `)
 }
 
-func printFeeds() {
+func printFeeds() error {
+	sources, err := feed.LoadCatalog()
+	if err != nil {
+		return err
+	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(writer, "ID\tSOURCE\tREGION\tDELIVERY")
-	for _, source := range feed.Catalog() {
+	for _, source := range sources {
 		fmt.Fprintf(writer, "%s\t%s — %s\t%s\t%s\n", source.ID, source.Name, source.Channel, source.Region, source.Delivery)
 	}
-	writer.Flush()
+	return writer.Flush()
+}
+
+func editSources() error {
+	path, err := feed.ConfigPath()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := feed.LoadCatalog(); err != nil {
+			return err
+		}
+	}
+	editor := strings.Fields(os.Getenv("EDITOR"))
+	if len(editor) == 0 {
+		editor = []string{"vi"}
+	}
+	command := exec.Command(editor[0], append(editor[1:], path)...)
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return command.Run()
 }
 
 func read(id string, articleArg []string) error {
+	full := false
+	if len(articleArg) > 0 && articleArg[len(articleArg)-1] == "--full" {
+		full = true
+		articleArg = articleArg[:len(articleArg)-1]
+	}
 	source, err := feed.Find(id)
 	if err != nil {
 		return err
@@ -103,6 +146,14 @@ func read(id string, articleArg []string) error {
 		content := item.Content
 		if content == "" {
 			content = item.Summary
+		}
+		if full {
+			extracted, err := article.NewClient().Fetch(item.Link)
+			if err != nil {
+				return err
+			}
+			content = extracted.Text
+			item.Link = extracted.URL
 		}
 		if content == "" {
 			content = "Headline only — open the original link below for the full story."
