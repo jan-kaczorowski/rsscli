@@ -28,6 +28,7 @@ var (
 	amberStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color(colorAmber))
 	errorStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color(colorRed))
 	selectedStyle     = lipgloss.NewStyle().Background(lipgloss.Color(colorSelection)).Foreground(lipgloss.Color(colorBright))
+	activeRowStyle    = lipgloss.NewStyle().Background(lipgloss.Color(colorBlue)).Foreground(lipgloss.Color(colorBackground)).Bold(true)
 	articleTitleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colorText)).Bold(true)
 	logoStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBlue)).Bold(true)
 )

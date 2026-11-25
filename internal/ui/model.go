@@ -44,23 +44,38 @@ type Model struct {
 	articleOffset int
 	selectedID    string
 
-	reader       viewport.Model
-	search       textinput.Model
-	globalInput  textinput.Model
-	spinner      spinner.Model
-	searching    bool
-	globalActive bool
-	globalItems  []feed.Item
-	globalCursor int
-	globalOffset int
-	query        string
-	showSummary  bool
-	sourceInfo   bool
-	help         bool
-	ready        bool
-	width        int
-	height       int
-	status       string
+	reader               viewport.Model
+	search               textinput.Model
+	globalInput          textinput.Model
+	sourceInput          textinput.Model
+	spinner              spinner.Model
+	searching            bool
+	globalActive         bool
+	sourceActive         bool
+	sourceItems          []int
+	sourceCursorPick     int
+	sourcePickOffset     int
+	globalItems          []feed.Item
+	globalCursor         int
+	globalOffset         int
+	query                string
+	showSummary          bool
+	sourceInfo           bool
+	managerActive        bool
+	managerEditing       bool
+	managerSources       []feed.Source
+	managerCursor        int
+	managerOffset        int
+	managerInputs        []textinput.Model
+	managerField         int
+	managerEditIndex     int
+	managerMessage       string
+	managerConfirmDelete bool
+	help                 bool
+	ready                bool
+	width                int
+	height               int
+	status               string
 }
 
 type localMsg struct {
@@ -89,6 +104,11 @@ func New(version string, storage *store.Store, sources []feed.Source) Model {
 	globalInput.Prompt = "> "
 	globalInput.CharLimit = 120
 	globalInput.TextStyle = titleStyle
+	sourceInput := textinput.New()
+	sourceInput.Placeholder = "Jump to a source by name, topic, or region…"
+	sourceInput.Prompt = "> "
+	sourceInput.CharLimit = 100
+	sourceInput.TextStyle = titleStyle
 	reader := viewport.New(60, 20)
 	reader.YPosition = 0
 	spin := spinner.New()
@@ -98,7 +118,7 @@ func New(version string, storage *store.Store, sources []feed.Source) Model {
 		version: version, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
 		results: make(map[string]feed.Result), loading: make(map[string]bool), remote: make(map[string]article.Article),
 		remoteLoading: make(map[string]bool), read: make(map[string]bool),
-		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, spinner: spin,
+		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, spinner: spin,
 		status: "Loading cached stories and refreshing feeds…",
 	}
 }

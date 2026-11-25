@@ -23,6 +23,23 @@ func ConfigPath() (string, error) {
 }
 
 func LoadCatalog() ([]Source, error) {
+	sources, err := LoadAllSources()
+	if err != nil {
+		return nil, err
+	}
+	enabled := make([]Source, 0, len(sources))
+	for _, source := range sources {
+		if !source.Disabled {
+			enabled = append(enabled, source)
+		}
+	}
+	if len(enabled) == 0 {
+		return nil, fmt.Errorf("enable at least one source")
+	}
+	return enabled, nil
+}
+
+func LoadAllSources() ([]Source, error) {
 	path, err := ConfigPath()
 	if err != nil {
 		return nil, err
@@ -30,7 +47,7 @@ func LoadCatalog() ([]Source, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		sources := BuiltinCatalog()
-		if err := writeDefaultConfig(path, sources); err != nil {
+		if err := writeSourceConfig(path, sources); err != nil {
 			return nil, fmt.Errorf("create source configuration: %w", err)
 		}
 		return sources, nil
@@ -45,24 +62,35 @@ func LoadCatalog() ([]Source, error) {
 	if err := validateSources(config.Sources); err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", path, err)
 	}
-	enabled := make([]Source, 0, len(config.Sources))
-	for _, source := range config.Sources {
-		if !source.Disabled {
-			enabled = append(enabled, source)
-		}
-	}
-	if len(enabled) == 0 {
-		return nil, fmt.Errorf("invalid %s: enable at least one source", path)
-	}
-	return enabled, nil
+	return config.Sources, nil
 }
 
-func writeDefaultConfig(path string, sources []Source) error {
+func SaveSources(sources []Source) error {
+	if err := validateSources(sources); err != nil {
+		return err
+	}
+	enabled := 0
+	for _, source := range sources {
+		if !source.Disabled {
+			enabled++
+		}
+	}
+	if enabled == 0 {
+		return fmt.Errorf("enable at least one source")
+	}
+	path, err := ConfigPath()
+	if err != nil {
+		return err
+	}
+	return writeSourceConfig(path, sources)
+}
+
+func writeSourceConfig(path string, sources []Source) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	config := sourceConfig{
-		Readme:  "Add, remove, reorder, or edit sources. Set disabled:true to hide one. IDs must be unique; URLs are tried in order. Save and exit the editor to reload.",
+		Readme:  "Press e in rsscli to manage sources in the app, or E to edit this JSON directly. IDs must be unique; URLs are tried in order.",
 		Sources: sources,
 	}
 	data, err := json.MarshalIndent(config, "", "  ")
@@ -70,7 +98,15 @@ func writeDefaultConfig(path string, sources []Source) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }
 
 func validateSources(sources []Source) error {

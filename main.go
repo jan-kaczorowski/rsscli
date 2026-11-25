@@ -71,11 +71,13 @@ INTERACTIVE KEYS
   j/k or arrows             Move; scroll in the reader
   h/l or left/right         Switch panes
   tab / shift-tab           Cycle source tabs
-  1 2 3                     Focus tabs, triage, or reader
+  1 2 3                     Focus sources, headlines, or article
   enter                     Select a tab or focus an article
   /                         Global search across every source
+  s                         Quick jump to a source
   f                         Filter stories in the current source
-  e                         Edit and reload the source catalog
+  e                         Manage sources in the app
+  E                         Edit source JSON in $EDITOR
   r                         Refresh the selected feed (or all feeds)
   o                         Open the original article in your browser
   M                         Fetch and cache full article text

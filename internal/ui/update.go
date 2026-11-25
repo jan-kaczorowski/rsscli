@@ -119,8 +119,14 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.Type == tea.KeyCtrlC {
 		return model, tea.Quit
 	}
+	if model.managerActive {
+		return model.handleManagerKey(message)
+	}
 	if model.globalActive {
 		return model.handleGlobalKey(message)
+	}
+	if model.sourceActive {
+		return model.handleSourceJumpKey(message)
 	}
 	if model.searching {
 		switch message.String() {
@@ -163,6 +169,13 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		model.filterGlobal()
 		return model, model.globalInput.Focus()
 	}
+	if message.String() == "s" {
+		model.sourceActive = true
+		model.sourceInput.SetValue("")
+		model.sourceCursorPick, model.sourcePickOffset = 0, 0
+		model.filterSources()
+		return model, model.sourceInput.Focus()
+	}
 	if message.String() == "f" {
 		model.searching = true
 		model.focus = articlesPane
@@ -189,7 +202,10 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	if message.String() == "e" {
-		model.status = "Editing sources… save and exit the editor to reload."
+		return model.openSourceManager()
+	}
+	if message.String() == "E" {
+		model.status = "Editing source JSON… save and exit the editor to reload."
 		return model, editSourceCatalog()
 	}
 	if message.String() == "a" {

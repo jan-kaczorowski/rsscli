@@ -23,8 +23,14 @@ func (model Model) View() string {
 	if model.help {
 		return model.helpView()
 	}
+	if model.managerActive {
+		return model.managerView()
+	}
 	if model.globalActive {
 		return model.globalSearchView()
+	}
+	if model.sourceActive {
+		return model.sourceJumpView()
 	}
 	header := model.headerView()
 	stories := model.storiesView()
@@ -172,7 +178,7 @@ func (model Model) storiesView() string {
 		title := articleTitleStyle.Render(truncate(item.Title, titleWidth))
 		row := dot + age + "  " + sourceLabel + " " + title
 		if index == model.articleCursor {
-			row = selectedStyle.Width(model.width).Render(row)
+			row = activeRowStyle.Width(model.width).Render("› " + fmt.Sprintf("%5s", compactTime(item)) + "  " + pad(source.Name, sourceWidth) + " " + truncate(item.Title, titleWidth))
 		}
 		lines = append(lines, row)
 	}
@@ -208,7 +214,7 @@ func (model Model) metadataView(width, height int) string {
 	contentWidth := max(12, width-4)
 	item, ok := model.currentItem()
 	if !ok {
-		content := titleStyle.Render("READER") + "\n\n" +
+		content := titleStyle.Render("ARTICLE") + "\n\n" +
 			mutedStyle.Render(joinLines(wrap("Select a story, or press / for global search.\n\nM downloads full text when available. e edits the source catalog.", contentWidth)))
 		return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 2).Render(content)
 	}
@@ -301,9 +307,9 @@ func (model Model) welcomeText() string {
 }
 
 func (model Model) footerView() string {
-	mode := "TRIAGE"
+	mode := "HEADLINES"
 	if model.focus == readerPane {
-		mode = "READER"
+		mode = "ARTICLE"
 	} else if model.focus == sourcesPane {
 		mode = "SOURCES"
 	}
@@ -315,13 +321,35 @@ func (model Model) footerView() string {
 	center := ""
 	if model.status != "" {
 		center = mutedStyle.Render(truncate(model.status, max(8, model.width-22)))
-	} else if model.width < 100 {
-		center = accentStyle.Render("j/k") + mutedStyle.Render(" move  ") + accentStyle.Render("Tab") + mutedStyle.Render(" source  ") + accentStyle.Render("/") + mutedStyle.Render(" search  ") + accentStyle.Render("q") + mutedStyle.Render(" quit")
 	} else {
-		center = accentStyle.Render("j/k") + mutedStyle.Render(" move  ") + accentStyle.Render("Enter") + mutedStyle.Render(" open  ") + accentStyle.Render("Tab") + mutedStyle.Render(" source  ") + accentStyle.Render("o") + mutedStyle.Render(" original  ") + accentStyle.Render("/") + mutedStyle.Render(" search  ") + accentStyle.Render("q") + mutedStyle.Render(" quit")
+		center = model.footerHints()
 	}
 	gap := max(1, model.width-lipgloss.Width(left)-lipgloss.Width(center)-lipgloss.Width(position)-4)
 	return left + "  " + center + strings.Repeat(" ", gap) + mutedStyle.Render(position)
+}
+
+func (model Model) footerHints() string {
+	key := func(name, action string) string {
+		return accentStyle.Render(name) + mutedStyle.Render(" "+action+"  ")
+	}
+	if model.width < 100 {
+		switch model.focus {
+		case readerPane:
+			return key("j/k", "scroll") + key("h", "back") + key("m", "view") + key("q", "quit")
+		case sourcesPane:
+			return key("j/k", "source") + key("Enter", "headlines") + key("q", "quit")
+		default:
+			return key("j/k", "select") + key("Enter", "read") + key("/", "search") + key("q", "quit")
+		}
+	}
+	switch model.focus {
+	case readerPane:
+		return key("j/k", "scroll") + key("h", "headlines") + key("m", "full/summary") + key("o", "original") + key("/", "search") + key("q", "quit")
+	case sourcesPane:
+		return key("j/k", "select source") + key("Enter", "headlines") + key("Tab", "next source") + key("s", "jump") + key("q", "quit")
+	default:
+		return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("o", "original") + key("/", "search") + key("q", "quit")
+	}
 }
 
 func (model Model) divider(width int) string {
@@ -360,9 +388,9 @@ func panel(width, height int, focused bool, content string) string {
 func (model Model) helpView() string {
 	left := `NAVIGATE
 j / k, ↑ / ↓     Move or scroll
-h / l, ← / →     Switch triage / reader
+h / l, ← / →     Switch headlines / article
 tab / shift-tab  Cycle source tabs
-1 2 3            Tabs / triage / reader
+1 2 3            Sources / headlines / article
 enter            Select tab / read story
 g / G            Top / bottom
 [ / ]            Previous / next story
@@ -370,7 +398,9 @@ g / G            Top / bottom
 ACTIONS
 /                Global story search
 f                Filter current source
-e                Edit sources in $EDITOR
+s                Jump to a source
+e                Manage sources in the app
+E                Edit source JSON in $EDITOR
 a                All sources
 r                Refresh selected / all
 o                Open original article
@@ -395,12 +425,12 @@ A failed live refresh leaves cached stories available.
 Source notes are available with i.`
 	if model.width < 100 || model.height < 32 {
 		compact := `NAVIGATE
-j/k move · h/l triage/reader · Tab source
+j/k move · h/l headlines/article · Tab source
 Enter read · g/G top/bottom · [/] previous/next
 
 ACTIONS
-/ global · f filter · a all
-e edit · r refresh · o original
+/ global · s source · f filter · a all
+e manage · E JSON · r refresh · o original
 M fetch · m full/summary · u read/unread
 i source notes · q quit`
 		content := logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" + compact +
