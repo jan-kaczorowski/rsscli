@@ -25,17 +25,20 @@ const (
 
 type Model struct {
 	version       string
+	offline       bool
 	client        *feed.Client
 	articleClient *article.Client
 	store         *store.Store
 	sources       []feed.Source
 
-	results       map[string]feed.Result
-	loading       map[string]bool
-	remote        map[string]article.Article
-	remoteLoading map[string]bool
-	read          map[string]bool
-	items         []feed.Item
+	results         map[string]feed.Result
+	loading         map[string]bool
+	fetchGeneration map[string]uint64
+	remote          map[string]article.Article
+	remoteLoading   map[string]bool
+	remoteErrors    map[string]string
+	read            map[string]bool
+	items           []feed.Item
 
 	focus         int
 	sourceCursor  int
@@ -56,8 +59,10 @@ type Model struct {
 	sourceCursorPick     int
 	sourcePickOffset     int
 	globalItems          []feed.Item
+	globalTotal          int
 	globalCursor         int
 	globalOffset         int
+	returnToGlobal       bool
 	query                string
 	showSummary          bool
 	sourceInfo           bool
@@ -71,11 +76,15 @@ type Model struct {
 	managerEditIndex     int
 	managerMessage       string
 	managerConfirmDelete bool
+	managerAdvanced      bool
+	managerDirty         bool
+	managerOriginal      []feed.Source
 	help                 bool
 	ready                bool
 	width                int
 	height               int
 	status               string
+	firstLaunch          bool
 }
 
 type localMsg struct {
@@ -84,16 +93,22 @@ type localMsg struct {
 	articles map[string]article.Article
 }
 
-type fetchMsg struct{ result feed.Result }
+type fetchMsg struct {
+	result     feed.Result
+	generation uint64
+}
+type fetchBatchMsg struct{ messages []fetchMsg }
 type remoteMsg struct {
 	id      string
 	article article.Article
 	err     error
 }
-type openMsg struct{ err error }
-type savedReadMsg struct{ err error }
+type openMsg struct {
+	id  string
+	err error
+}
 
-func New(version string, storage *store.Store, sources []feed.Source) Model {
+func New(version string, storage *store.Store, sources []feed.Source, offline bool) Model {
 	input := textinput.New()
 	input.Placeholder = "Filter the current source…"
 	input.Prompt = "/ "
@@ -115,15 +130,15 @@ func New(version string, storage *store.Store, sources []feed.Source) Model {
 	spin.Spinner = spinner.Dot
 	spin.Style = accentStyle
 	return Model{
-		version: version, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
-		results: make(map[string]feed.Result), loading: make(map[string]bool), remote: make(map[string]article.Article),
-		remoteLoading: make(map[string]bool), read: make(map[string]bool),
+		version: version, offline: offline, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
+		results: make(map[string]feed.Result), loading: make(map[string]bool), fetchGeneration: make(map[string]uint64), remote: make(map[string]article.Article),
+		remoteLoading: make(map[string]bool), remoteErrors: make(map[string]string), read: make(map[string]bool),
 		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, spinner: spin,
-		status: "Loading cached stories and refreshing feeds…",
+		status: "Loading cached stories and refreshing feeds…", firstLaunch: true,
 	}
 }
 
-func Run(version string) error {
+func Run(version string, offline bool) error {
 	storage, err := store.New()
 	if err != nil {
 		return fmt.Errorf("initialize cache: %w", err)
@@ -132,12 +147,15 @@ func Run(version string) error {
 	if err != nil {
 		return fmt.Errorf("load sources: %w", err)
 	}
-	program := tea.NewProgram(New(version, storage, sources), tea.WithAltScreen())
+	program := tea.NewProgram(New(version, storage, sources, offline), tea.WithAltScreen())
 	_, err = program.Run()
 	return err
 }
 
 func (model Model) Init() tea.Cmd {
+	if model.offline {
+		return model.loadLocal
+	}
 	commands := []tea.Cmd{model.loadLocal, model.spinner.Tick}
 	commands = append(commands, model.fetchCommands(-1)...)
 	return tea.Batch(commands...)
@@ -148,35 +166,43 @@ func (model Model) loadLocal() tea.Msg {
 }
 
 func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
-	var commands []tea.Cmd
+	jobs := []fetchMsg{}
 	for index, source := range model.sources {
 		if sourceIndex >= 0 && sourceIndex != index {
 			continue
 		}
 		model.loading[source.ID] = true
-		commands = append(commands, model.fetch(source))
+		model.fetchGeneration[source.ID]++
+		jobs = append(jobs, fetchMsg{result: feed.Result{Source: source}, generation: model.fetchGeneration[source.ID]})
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	workerCount := min(4, len(jobs))
+	commands := make([]tea.Cmd, 0, workerCount)
+	for worker := 0; worker < workerCount; worker++ {
+		workerJobs := []fetchMsg{}
+		for index := worker; index < len(jobs); index += workerCount {
+			workerJobs = append(workerJobs, jobs[index])
+		}
+		commands = append(commands, func() tea.Msg {
+			messages := make([]fetchMsg, 0, len(workerJobs))
+			for _, job := range workerJobs {
+				source := job.result.Source
+				messages = append(messages, fetchMsg{
+					result: model.client.Fetch(source, model.results[source.ID]), generation: job.generation,
+				})
+			}
+			return fetchBatchMsg{messages: messages}
+		})
 	}
 	return commands
-}
-
-func (model Model) fetch(source feed.Source) tea.Cmd {
-	return func() tea.Msg { return fetchMsg{result: model.client.Fetch(source)} }
 }
 
 func (model Model) saveFeed(result feed.Result) tea.Cmd {
 	return func() tea.Msg {
 		_ = model.store.SaveFeed(result)
 		return nil
-	}
-}
-
-func (model Model) saveRead() tea.Cmd {
-	copyOfRead := make(map[string]bool, len(model.read))
-	for id, read := range model.read {
-		copyOfRead[id] = read
-	}
-	return func() tea.Msg {
-		return savedReadMsg{err: model.store.SaveRead(copyOfRead)}
 	}
 }
 
@@ -194,7 +220,7 @@ func (model Model) saveRemote(id string, full article.Article) tea.Cmd {
 	}
 }
 
-func openBrowser(url string) tea.Cmd {
+func openBrowser(url, itemID string) tea.Cmd {
 	return func() tea.Msg {
 		var command *exec.Cmd
 		switch runtime.GOOS {
@@ -205,7 +231,7 @@ func openBrowser(url string) tea.Cmd {
 		default:
 			command = exec.Command("xdg-open", url)
 		}
-		return openMsg{err: command.Run()}
+		return openMsg{id: itemID, err: command.Run()}
 	}
 }
 
@@ -290,10 +316,20 @@ func (model Model) currentItem() (feed.Item, bool) {
 	return model.items[model.articleCursor], true
 }
 
+func (model *Model) setRead(id string, read bool) {
+	if read {
+		model.read[id] = true
+	} else {
+		delete(model.read, id)
+	}
+	if err := model.store.SetRead(id, read); err != nil {
+		model.status = "Could not save read state: " + err.Error()
+	}
+}
+
 func (model *Model) markCurrent(read bool) tea.Cmd {
 	if item, ok := model.currentItem(); ok {
-		model.read[item.ID] = read
-		return model.saveRead()
+		model.setRead(item.ID, read)
 	}
 	return nil
 }

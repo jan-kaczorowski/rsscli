@@ -13,9 +13,11 @@ import (
 )
 
 type Entry struct {
-	FetchedAt time.Time   `json:"fetched_at"`
-	UsedURL   string      `json:"used_url"`
-	Items     []feed.Item `json:"items"`
+	FetchedAt    time.Time   `json:"fetched_at"`
+	UsedURL      string      `json:"used_url"`
+	ETag         string      `json:"etag,omitempty"`
+	LastModified string      `json:"last_modified,omitempty"`
+	Items        []feed.Item `json:"items"`
 }
 
 type diskCache struct {
@@ -32,7 +34,10 @@ func New() (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(base, "rsscli")
+	return NewAt(filepath.Join(base, "rsscli"))
+}
+
+func NewAt(path string) (*Store, error) {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return nil, err
 	}
@@ -64,7 +69,11 @@ func (store *Store) SaveFeed(result feed.Result) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	feeds := store.loadFeeds()
-	feeds[result.Source.ID] = Entry{FetchedAt: time.Now(), UsedURL: result.UsedURL, Items: result.Items}
+	fetchedAt := result.FetchedAt
+	if fetchedAt.IsZero() {
+		fetchedAt = time.Now()
+	}
+	feeds[result.Source.ID] = Entry{FetchedAt: fetchedAt, UsedURL: result.UsedURL, ETag: result.ETag, LastModified: result.LastModified, Items: result.Items}
 	return writeJSON(filepath.Join(store.path, "feeds.json"), diskCache{Feeds: feeds})
 }
 
@@ -86,16 +95,16 @@ func (store *Store) loadRead() map[string]bool {
 	return read
 }
 
-func (store *Store) SaveRead(read map[string]bool) error {
+func (store *Store) SetRead(id string, value bool) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	copyOfRead := make(map[string]bool, len(read))
-	for id, value := range read {
-		if value {
-			copyOfRead[id] = true
-		}
+	read := store.loadRead()
+	if value {
+		read[id] = true
+	} else {
+		delete(read, id)
 	}
-	return writeJSON(filepath.Join(store.path, "read.json"), copyOfRead)
+	return writeJSON(filepath.Join(store.path, "read.json"), read)
 }
 
 func (store *Store) LoadArticles() map[string]article.Article {

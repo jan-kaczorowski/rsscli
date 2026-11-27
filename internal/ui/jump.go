@@ -71,6 +71,9 @@ func (model Model) selectSourceJump() (tea.Model, tea.Cmd) {
 	}
 	model.sourceCursor = model.sourceItems[model.sourceCursorPick]
 	model.sourceActive = false
+	model.returnToGlobal = false
+	model.query = ""
+	model.search.SetValue("")
 	model.sourceInput.Blur()
 	model.ensureSourceVisible()
 	model.rebuildItems(false)
@@ -117,7 +120,11 @@ func (model Model) sourceJumpView() string {
 			source := model.sources[index-1]
 			name = source.Name
 			meta = source.Channel + " · " + source.Region
-			count = len(model.results[source.ID].Items)
+			result := model.results[source.ID]
+			if !result.FetchedAt.IsZero() {
+				meta += " · updated " + relativeTime(result.FetchedAt)
+			}
+			count = len(result.Items)
 		}
 		title := truncate(fmt.Sprintf("%s  %d", name, count), contentWidth-2)
 		rowText := titleStyle.Render(title) + "\n" + mutedStyle.Render(truncate(meta, contentWidth-2))

@@ -63,6 +63,7 @@ func (model *Model) filterGlobal() {
 		}
 	}
 	feed.Sort(items)
+	model.globalTotal = len(items)
 	if len(items) > 200 {
 		items = items[:200]
 	}
@@ -85,6 +86,7 @@ func (model Model) selectGlobalStory() (tea.Model, tea.Cmd) {
 	}
 	item := model.globalItems[model.globalCursor]
 	model.globalActive = false
+	model.returnToGlobal = true
 	model.globalInput.Blur()
 	model.query = ""
 	model.search.SetValue("")
@@ -103,8 +105,9 @@ func (model Model) selectGlobalStory() (tea.Model, tea.Cmd) {
 	}
 	model.ensureSourceVisible()
 	model.ensureArticleVisible()
-	model.updateSelected()
 	model.focus = readerPane
+	model.resizeReader()
+	model.updateSelected()
 	return model, model.markCurrent(true)
 }
 
@@ -132,7 +135,7 @@ func (model Model) globalSearchView() string {
 	input := model.globalInput
 	input.Width = contentWidth - 2
 	lines := []string{
-		titleStyle.Render("GLOBAL SEARCH") + mutedStyle.Render(fmt.Sprintf("  %d matches · all sources", len(model.globalItems))),
+		titleStyle.Render("GLOBAL SEARCH") + mutedStyle.Render(fmt.Sprintf("  %d of %d matches · loaded stories, all sources", len(model.globalItems), model.globalTotal)),
 		input.View(),
 		mutedStyle.Render(strings.Repeat("─", contentWidth)),
 	}

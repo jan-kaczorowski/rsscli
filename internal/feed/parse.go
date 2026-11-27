@@ -23,6 +23,7 @@ type Item struct {
 }
 
 type document struct {
+	XMLName xml.Name
 	Channel channel `xml:"channel"`
 	Entries []entry `xml:"entry"`
 	Items   []item  `xml:"item"`
@@ -71,6 +72,11 @@ func Parse(reader io.Reader, source Source) ([]Item, error) {
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("parse XML: %w", err)
 	}
+	switch strings.ToLower(doc.XMLName.Local) {
+	case "rss", "feed", "rdf":
+	default:
+		return nil, fmt.Errorf("unsupported document root %q", doc.XMLName.Local)
+	}
 	rawItems := append(doc.Channel.Items, doc.Items...)
 	items := make([]Item, 0, len(rawItems)+len(doc.Entries))
 	for _, raw := range rawItems {
@@ -98,9 +104,6 @@ func Parse(reader io.Reader, source Source) ([]Item, error) {
 	Sort(items)
 	if len(items) > 100 {
 		items = items[:100]
-	}
-	if len(items) == 0 {
-		return nil, fmt.Errorf("feed contains no readable articles")
 	}
 	return items, nil
 }

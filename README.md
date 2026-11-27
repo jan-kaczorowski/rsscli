@@ -1,0 +1,137 @@
+# rsscli
+
+`rsscli` is a keyboard-first terminal reader for international politics, economics, and cross-publisher news comparison. Its curated catalog combines wire services, public broadcasters, economic media, and English-language reporting from China and Southeast Asia.
+
+The interface uses a dense headline wire, source tabs, global search, a split article/metadata reader, Tokyo Night colors, and responsive layouts for narrow terminals. Stories and downloaded publisher text are cached locally for offline reading.
+
+## Install
+
+### From a source checkout
+
+Go 1.24.3 or newer is required.
+
+```sh
+go build -o rsscli .
+./rsscli
+```
+
+### From a release artifact
+
+Versioned macOS and Linux builds are written to `dist/` by the release build described below. Make the appropriate binary executable, optionally rename it `rsscli`, and place it on your `PATH`.
+
+Verify downloads before installation:
+
+```sh
+cd dist
+shasum -a 256 -c SHA256SUMS
+```
+
+## First session
+
+1. Start with `./rsscli`. Cached stories appear immediately when available; enabled feeds refresh concurrently.
+2. Move through headlines with `j`/`k` or the arrow keys. Moving the cursor does **not** mark stories read.
+3. Press Enter to read and deliberately mark a story read. In the article view, `j`/`k` scrolls; `h` or Esc returns to headlines.
+4. Press `/` to search loaded stories from every enabled source. Enter opens a result; Esc returns to the same result list and cursor.
+5. Press `M` to request publisher text when feed text is insufficient. Extraction is explicit and may be unavailable for paywalled or bot-restricted sites. `o` always opens the original link in your browser.
+6. Press `e` to manage sources in the app, or `s` to jump to a source by name, topic, or region.
+
+Run `rsscli --offline` to start without any feed or publisher requests.
+
+## Keyboard reference
+
+| Key | Action |
+|---|---|
+| `j`/`k`, arrows | Select headlines or scroll the article |
+| `h`/`l`, left/right | Move between headlines and article |
+| `Tab` / `Shift-Tab` | Cycle source tabs |
+| `1` / `2` / `3` | Focus sources, headlines, or article |
+| Enter | Deliberately open/read |
+| Esc | Close the current layer, return from search, or clear a filter |
+| `/` | Global search across loaded stories |
+| `s` | Quick source jump |
+| `f` | Filter the current headline view |
+| `a` | Show all sources |
+| `r` | Refresh the selected feed, or all feeds from All |
+| `o` | Open the original article; mark read after successful handoff |
+| `M` | Download publisher text |
+| `m` | Toggle publisher/feed text after downloading |
+| `u` | Toggle read/unread explicitly |
+| `i` | Show source perspective notes |
+| `[` / `]` | Previous/next story |
+| `g` / `G` | Top/bottom |
+| `e` | In-app source manager |
+| `E` | Edit raw source JSON in `$EDITOR` |
+| `?` | Help |
+| `q` | Quit |
+
+### Source manager
+
+In the manager, Enter edits, `a` adds, `d` deletes with confirmation, Space enables/disables, and `J`/`K` reorders. Changes are persisted immediately. Only new, newly enabled, or URL-changed endpoints refresh when you leave the manager.
+
+Adding a source requires only a feed URL and name. A stable unique ID is generated automatically. Press `F2` in the form for a custom ID, channel, region, semicolon-separated fallback URLs, delivery description, and source notes. `Ctrl-s` saves from any field; Enter on the last visible field also saves.
+
+## Plain-text and offline commands
+
+```sh
+rsscli feeds                         # List enabled feeds
+rsscli read bbc-world               # Fetch and list current BBC stories
+rsscli read bbc-world 1             # Read the first story
+rsscli read bbc-world 1 --full      # Download publisher text
+rsscli read bbc-world --offline     # List cached stories without network access
+rsscli read bbc-world 1 --offline   # Read cached feed text
+rsscli read bbc-world 1 --full --offline
+                                     # Read previously downloaded publisher text
+rsscli sources                       # Print source configuration path
+rsscli edit-sources                  # Open raw source JSON in $EDITOR
+```
+
+An offline command fails with a clear error if the requested feed or downloaded article has not been cached.
+
+## Configuration and recovery
+
+The source catalog is stored at the operating system’s user-config location:
+
+- macOS: `~/Library/Application Support/rsscli/sources.json`
+- Linux: `${XDG_CONFIG_HOME:-~/.config}/rsscli/sources.json`
+- Windows: the Go `os.UserConfigDir` location, typically under `%AppData%/rsscli/sources.json`
+
+Feed content, read state, and downloaded publisher text are stored under the user cache directory in `rsscli/`:
+
+- macOS: `~/Library/Caches/rsscli/`
+- Linux: `${XDG_CACHE_HOME:-~/.cache}/rsscli/`
+
+If source JSON becomes invalid, repair it with `rsscli edit-sources` or open the path printed by `rsscli sources`. IDs must be unique, every source needs a name and at least one valid HTTP(S) URL, and at least one source must remain enabled. Configuration writes use a temporary file and atomic rename.
+
+A failed refresh retains the last successful in-memory or cached feed. The metadata rail reports the delivery route and freshness; stale feeds are marked with `!`.
+
+## Content, provenance, and privacy
+
+Reuters, AP, and Caixin try legacy or official endpoints before labeled Google News fallbacks. Publisher extraction uses readability parsing and never claims completeness when a site supplies only partial text. Some publishers return 401/403 or require subscriptions; rsscli reports the failure and retains feed text rather than bypassing access controls.
+
+Searches, read state, article contents, and configuration remain local. rsscli has no telemetry or background analytics. Network requests occur during startup/manual refreshes and when `M` or browser opening is explicitly requested, except in offline mode.
+
+## Build release artifacts
+
+```sh
+./scripts/release.sh 0.3.0
+```
+
+The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
+
+CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
+
+```sh
+git tag -a v0.3.0 -m "rsscli v0.3.0"
+git push origin v0.3.0
+```
+
+## Development
+
+```sh
+gofmt -w main.go internal
+go vet ./...
+go test ./...
+go build -o rsscli .
+```
+
+The broader product rationale and validation plan are in [PRODUCT_DEVELOPMENT_PLAN_v1.md](PRODUCT_DEVELOPMENT_PLAN_v1.md).

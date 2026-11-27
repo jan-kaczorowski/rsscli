@@ -33,26 +33,62 @@ func (model Model) View() string {
 		return model.sourceJumpView()
 	}
 	header := model.headerView()
+	footer := model.footerView()
+	if model.width < 68 {
+		if model.focus == readerPane {
+			readerHeight := max(5, model.height-lipgloss.Height(header)-1)
+			return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.readerView(model.width, readerHeight) + "\n" + footer)
+		}
+		return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.storiesView() + "\n" + footer)
+	}
 	stories := model.storiesView()
 	readerHeight := max(5, model.height-lipgloss.Height(header)-lipgloss.Height(stories)-1)
 	reader := model.readerView(model.width, readerHeight)
-	footer := model.footerView()
-	return baseStyle.Render(header + "\n" + stories + "\n" + reader + "\n" + footer)
+	return baseStyle.MaxWidth(model.width).Render(header + "\n" + stories + "\n" + reader + "\n" + footer)
 }
 
 func (model Model) headerView() string {
-	return model.mastheadView() + "\n" + model.sourceTabsView() + "\n" + model.divider(model.width)
+	lines := []string{model.mastheadView(), model.sourceTabsView()}
+	if model.searching || model.query != "" {
+		scope := "All sources"
+		if model.sourceCursor > 0 {
+			source := model.sources[model.sourceCursor-1]
+			scope = source.Name + " / " + source.Channel
+		}
+		if model.searching {
+			input := model.search
+			input.Width = max(10, model.width-lipgloss.Width(scope)-22)
+			lines = append(lines, amberStyle.Render("FILTER "+scope+"  ")+input.View()+mutedStyle.Render("  enter apply · esc clear"))
+		} else {
+			lines = append(lines, amberStyle.Render("FILTER "+scope+" / "+model.query)+mutedStyle.Render("  f edit · esc clear"))
+		}
+	}
+	lines = append(lines, model.divider(model.width))
+	return joinLines(lines)
+}
+
+func (model Model) headerLines() int {
+	if model.searching || model.query != "" {
+		return 4
+	}
+	return 3
 }
 
 func (model Model) mastheadView() string {
 	left := logoStyle.Render("rss.cli")
-	status := liveStyle.Render("● LIVE")
-	if len(model.loading) > 0 {
+	status := liveStyle.Render("● READY")
+	if model.offline {
+		status = amberStyle.Render("● OFFLINE")
+	} else if len(model.loading) > 0 {
 		status = accentStyle.Render(fmt.Sprintf("%s SYNC %d", model.spinner.View(), len(model.loading)))
 	} else if model.failedCount() > 0 {
-		status = errorStyle.Render(fmt.Sprintf("● %d OFFLINE", model.failedCount()))
+		status = amberStyle.Render(fmt.Sprintf("● %d STALE", model.failedCount()))
 	}
-	rightText := fmt.Sprintf("%d stories · %d sources", model.totalCached(), len(model.sources))
+	sourceLabel := "sources"
+	if len(model.sources) == 1 {
+		sourceLabel = "source"
+	}
+	rightText := fmt.Sprintf("%d stories · %d %s", model.totalCached(), len(model.sources), sourceLabel)
 	if model.width < 60 {
 		rightText = fmt.Sprintf("%d stories", model.totalCached())
 	}
@@ -122,7 +158,12 @@ func (model Model) sourceTabLabel(index int) string {
 	if duplicates > 1 {
 		name += " " + source.Channel
 	}
-	return fmt.Sprintf("%s %d", name, len(model.results[source.ID].Items))
+	result := model.results[source.ID]
+	stale := ""
+	if result.Err != nil {
+		stale = " !"
+	}
+	return fmt.Sprintf("%s %d%s", name, len(result.Items), stale)
 }
 
 func (model Model) tabVisible(index, start int) bool {
@@ -144,8 +185,13 @@ func (model Model) tabVisible(index, start int) bool {
 }
 
 func (model Model) storyRows() int {
+	if model.width < 68 && model.focus != readerPane {
+		return max(4, model.height-model.headerLines()-3)
+	}
 	return max(4, min(12, model.height/4))
 }
+
+const ageColumnWidth = 6
 
 func (model Model) storiesView() string {
 	sourceWidth := 20
@@ -156,7 +202,7 @@ func (model Model) storiesView() string {
 		sourceWidth = 12
 	}
 	titleWidth := max(10, model.width-sourceWidth-11)
-	lines := []string{mutedStyle.Render("       AGE  " + pad("SOURCE", sourceWidth) + " TITLE")}
+	lines := []string{mutedStyle.Render("  " + fmt.Sprintf("%6s", "AGE") + "  " + pad("SOURCE", sourceWidth) + " TITLE")}
 	if len(model.items) == 0 {
 		message := "No stories in this view. Press r to refresh or / to search every source."
 		if len(model.loading) > 0 {
@@ -169,16 +215,25 @@ func (model Model) storiesView() string {
 	for index := start; index < end; index++ {
 		item := model.items[index]
 		source := model.sourceByID(item.SourceID)
-		dot := "  "
+		dot := mutedStyle.Render("·") + " "
 		if !model.read[item.ID] {
-			dot = accentStyle.Render("•") + " "
+			dot = accentStyle.Render("●") + " "
 		}
-		age := mutedStyle.Render(fmt.Sprintf("%5s", compactTime(item)))
+		age := mutedStyle.Render(fmt.Sprintf("%6s", compactTime(item)))
 		sourceLabel := sourceAccent(source.ID).Render(pad(source.Name, sourceWidth))
 		title := articleTitleStyle.Render(truncate(item.Title, titleWidth))
 		row := dot + age + "  " + sourceLabel + " " + title
 		if index == model.articleCursor {
-			row = activeRowStyle.Width(model.width).Render("› " + fmt.Sprintf("%5s", compactTime(item)) + "  " + pad(source.Name, sourceWidth) + " " + truncate(item.Title, titleWidth))
+			unread := "·"
+			if !model.read[item.ID] {
+				unread = "●"
+			}
+			selected := "›" + unread + fmt.Sprintf("%6s", compactTime(item)) + "  " + pad(source.Name, sourceWidth) + " " + truncate(item.Title, titleWidth)
+			style := selectedStyle
+			if model.focus == articlesPane {
+				style = activeRowStyle
+			}
+			row = style.Width(model.width).Render(selected)
 		}
 		lines = append(lines, row)
 	}
@@ -190,8 +245,14 @@ func (model Model) storiesView() string {
 }
 
 func compactTime(item feed.Item) string {
-	relative := relativeTime(item.Published)
-	return strings.TrimSuffix(relative, " ago")
+	if item.Published.IsZero() {
+		return "none"
+	}
+	relative := strings.TrimSuffix(relativeTime(item.Published), " ago")
+	if len(relative) > ageColumnWidth {
+		return item.Published.Local().Format("02 Jan")
+	}
+	return relative
 }
 
 func (model Model) readerView(width, height int) string {
@@ -219,11 +280,18 @@ func (model Model) metadataView(width, height int) string {
 		return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 2).Render(content)
 	}
 	source := model.sourceByID(item.SourceID)
+	result := model.results[item.SourceID]
+	delivery := deliveryRoute(result.UsedURL)
+	if !result.FetchedAt.IsZero() {
+		delivery += " · " + relativeTime(result.FetchedAt)
+	}
 	lines := []string{
 		mutedStyle.Render("SOURCE"),
 		sourceAccent(source.ID).Render(joinLines(wrap(source.Name, contentWidth))), "",
 		mutedStyle.Render("FEED"),
 		joinLines(wrap(source.Channel, contentWidth)), "",
+		mutedStyle.Render("DELIVERY"),
+		joinLines(wrap(delivery, contentWidth)), "",
 		mutedStyle.Render("PUBLISHED"),
 	}
 	published := "Undated"
@@ -232,24 +300,30 @@ func (model Model) metadataView(width, height int) string {
 	}
 	lines = append(lines, joinLines(wrap(published, contentWidth)), "", mutedStyle.Render("CONTENT"))
 	if full, cached := model.remote[item.ID]; cached {
-		lines = append(lines, liveStyle.Render("✓ Full article · cached"))
+		lines = append(lines, liveStyle.Render("✓ Publisher text · cached"))
 		if full.SiteName != "" && full.SiteName != source.Name {
 			lines = append(lines, mutedStyle.Render(truncate(full.SiteName, contentWidth)))
 		}
 	} else if model.remoteLoading[item.ID] {
-		lines = append(lines, accentStyle.Render(model.spinner.View()+" Fetching full article…"))
-	} else {
+		lines = append(lines, accentStyle.Render(model.spinner.View()+" Publisher text pending"))
+	} else if failure := model.remoteErrors[item.ID]; failure != "" {
+		lines = append(lines, errorStyle.Render("Download failed"), errorStyle.Render(joinLines(wrap(failure, contentWidth))))
+	} else if item.Content != "" {
+		lines = append(lines, mutedStyle.Render("Feed article text"))
+	} else if item.Summary != "" {
 		lines = append(lines, mutedStyle.Render("Feed summary"))
+	} else {
+		lines = append(lines, mutedStyle.Render("Headline only"))
 	}
 	lines = append(lines, "", "", accentStyle.Render("o")+mutedStyle.Render("  open original"))
 	if _, cached := model.remote[item.ID]; cached {
-		action := "  show full article"
+		action := "  show publisher text"
 		if !model.showSummary {
-			action = "  show feed summary"
+			action = "  show feed text"
 		}
 		lines = append(lines, accentStyle.Render("m")+mutedStyle.Render(action))
 	} else {
-		lines = append(lines, accentStyle.Render("M")+mutedStyle.Render("  fetch full article"))
+		lines = append(lines, accentStyle.Render("M")+mutedStyle.Render("  fetch publisher text"))
 	}
 	readAction := "  mark read"
 	if model.read[item.ID] {
@@ -266,11 +340,40 @@ func (model Model) metadataView(width, height int) string {
 	return lipgloss.NewStyle().Width(width).Height(height).Padding(0, 2).Render(content)
 }
 
+func deliveryRoute(rawURL string) string {
+	switch {
+	case strings.Contains(rawURL, "news.google.com"):
+		return "Google News fallback"
+	case strings.Contains(rawURL, "rsshub"):
+		return "RSSHub fallback"
+	case rawURL != "":
+		return "Publisher RSS"
+	default:
+		return "No successful delivery yet"
+	}
+}
+
 func (model Model) articleText(item feed.Item) string {
 	width := max(20, model.reader.Width-2)
 	source := model.sourceByID(item.SourceID)
 	lines := []string{mutedStyle.Render(strings.ToUpper(source.Name + " / " + source.Channel))}
-	lines = append(lines, titleStyle.Render(joinLines(wrap(item.Title, width))), "")
+	lines = append(lines, titleStyle.Render(joinLines(wrap(item.Title, width))))
+	compact := model.width < 92 || model.reader.Height < 18
+	if compact {
+		author := item.Author
+		if full, cached := model.remote[item.ID]; cached && full.Byline != "" {
+			author = full.Byline
+		}
+		published := "Undated"
+		if !item.Published.IsZero() {
+			published = item.Published.Local().Format("02 Jan 2006 · 15:04 MST")
+		}
+		if author != "" {
+			published += " · " + author
+		}
+		lines = append(lines, mutedStyle.Render(joinLines(wrap(published, width))))
+	}
+	lines = append(lines, "")
 	feedBody := item.Content
 	if feedBody == "" {
 		feedBody = item.Summary
@@ -286,10 +389,13 @@ func (model Model) articleText(item feed.Item) string {
 	} else {
 		lines = append(lines, mutedStyle.Render("This feed supplies a headline only. Press M to fetch the full article."))
 	}
-	if model.remoteLoading[item.ID] {
-		lines = append(lines, "", accentStyle.Render(model.spinner.View()+" Fetching full article from the publisher…"))
+	if failure := model.remoteErrors[item.ID]; failure != "" && compact {
+		lines = append(lines, "", errorStyle.Render(joinLines(wrap("Publisher text failed: "+failure+" · M retries · o opens link", width))))
 	}
-	if model.sourceInfo && (model.width < 92 || model.reader.Height < 18) {
+	if model.remoteLoading[item.ID] {
+		lines = append(lines, "", accentStyle.Render(model.spinner.View()+" Fetching publisher text; feed content remains available…"))
+	}
+	if model.sourceInfo && compact {
 		lines = append(lines, "", amberStyle.Render("PERSPECTIVE"), mutedStyle.Render(joinLines(wrap(source.Note, width))))
 	}
 	return joinLines(lines)
@@ -297,7 +403,10 @@ func (model Model) articleText(item feed.Item) string {
 
 func (model Model) welcomeText() string {
 	width := max(20, model.reader.Width-2)
-	text := "Select a story to read. Press M to download full text when available, or o to open the publisher."
+	text := "Select a story to read. Press M to download publisher text when available, or o to open the publisher."
+	if model.firstLaunch {
+		text = "Welcome. j/k selects headlines · Enter reads · / searches all sources · s jumps to a source · e manages feeds. Start on All, then open a story when you are ready to mark it read."
+	}
 	if model.query != "" {
 		text = "No stories match “" + model.query + "”. Press f and then Esc to clear the filter."
 	}
@@ -339,7 +448,7 @@ func (model Model) footerHints() string {
 		case sourcesPane:
 			return key("j/k", "source") + key("Enter", "headlines") + key("q", "quit")
 		default:
-			return key("j/k", "select") + key("Enter", "read") + key("/", "search") + key("q", "quit")
+			return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("s", "jump") + key("/", "search") + key("q", "quit")
 		}
 	}
 	switch model.focus {
@@ -348,7 +457,7 @@ func (model Model) footerHints() string {
 	case sourcesPane:
 		return key("j/k", "select source") + key("Enter", "headlines") + key("Tab", "next source") + key("s", "jump") + key("q", "quit")
 	default:
-		return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("o", "original") + key("/", "search") + key("q", "quit")
+		return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("s", "jump") + key("/", "search") + key("o", "original") + key("q", "quit")
 	}
 }
 

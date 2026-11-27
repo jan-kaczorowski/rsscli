@@ -11,10 +11,11 @@ import (
 
 	"rsscli/internal/article"
 	"rsscli/internal/feed"
+	"rsscli/internal/store"
 	"rsscli/internal/ui"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -25,7 +26,10 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return ui.Run(version)
+		return ui.Run(version, false)
+	}
+	if len(args) == 1 && (args[0] == "--offline" || args[0] == "offline") {
+		return ui.Run(version, true)
 	}
 	switch args[0] {
 	case "help", "--help", "-h":
@@ -45,8 +49,8 @@ func run(args []string) error {
 	case "edit-sources":
 		return editSources()
 	case "read":
-		if len(args) < 2 || len(args) > 4 {
-			return fmt.Errorf("usage: rsscli read FEED [ARTICLE] [--full]")
+		if len(args) < 2 || len(args) > 5 {
+			return fmt.Errorf("usage: rsscli read FEED [ARTICLE] [--full] [--offline]")
 		}
 		return read(args[1], args[2:])
 	default:
@@ -59,12 +63,17 @@ func usage() {
 
 USAGE
   rsscli                    Open the interactive reader
+  rsscli --offline          Open using only cached stories and articles
   rsscli feeds              List enabled feeds and their IDs
   rsscli sources            Print the editable source configuration path
   rsscli edit-sources       Edit sources in $EDITOR
   rsscli read FEED          Fetch and list current articles
   rsscli read FEED N        Read article N without opening the TUI
   rsscli read FEED N --full Fetch and read the publisher's full article
+  rsscli read FEED --offline
+                            List cached articles without network access
+  rsscli read FEED N --offline
+                            Read cached text without network access
   rsscli version            Print the version
 
 INTERACTIVE KEYS
@@ -128,16 +137,38 @@ func editSources() error {
 }
 
 func read(id string, articleArg []string) error {
-	full := false
-	if len(articleArg) > 0 && articleArg[len(articleArg)-1] == "--full" {
-		full = true
-		articleArg = articleArg[:len(articleArg)-1]
+	full, offline := false, false
+	positional := articleArg[:0]
+	for _, argument := range articleArg {
+		switch argument {
+		case "--full":
+			full = true
+		case "--offline":
+			offline = true
+		default:
+			positional = append(positional, argument)
+		}
 	}
+	articleArg = positional
 	source, err := feed.Find(id)
 	if err != nil {
 		return err
 	}
-	result := feed.NewClient().Fetch(source)
+	result := feed.Result{}
+	var storage *store.Store
+	if offline {
+		storage, err = store.New()
+		if err != nil {
+			return err
+		}
+		entry, ok := storage.LoadFeeds()[id]
+		if !ok || len(entry.Items) == 0 {
+			return fmt.Errorf("no cached stories for %s; run without --offline first", id)
+		}
+		result = feed.Result{Source: source, Items: entry.Items, UsedURL: entry.UsedURL, FetchedAt: entry.FetchedAt, FromCache: true}
+	} else {
+		result = feed.NewClient().Fetch(source)
+	}
 	if result.Err != nil {
 		return result.Err
 	}
@@ -153,12 +184,21 @@ func read(id string, articleArg []string) error {
 			content = item.Summary
 		}
 		if full {
-			extracted, err := article.NewClient().Fetch(item.Link)
-			if err != nil {
-				return err
+			if offline {
+				extracted, ok := storage.LoadArticles()[item.ID]
+				if !ok {
+					return fmt.Errorf("publisher text for this story is not cached")
+				}
+				content = extracted.Text
+				item.Link = extracted.URL
+			} else {
+				extracted, err := article.NewClient().Fetch(item.Link)
+				if err != nil {
+					return err
+				}
+				content = extracted.Text
+				item.Link = extracted.URL
 			}
-			content = extracted.Text
-			item.Link = extracted.URL
 		}
 		if content == "" {
 			content = "Headline only — open the original link below for the full story."

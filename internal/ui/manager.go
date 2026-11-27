@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,11 +18,11 @@ var sourceFormFields = []struct {
 	placeholder string
 	limit       int
 }{
-	{"ID", "unique-feed-id", 60},
+	{"ID", "auto-generated", 60},
 	{"Name", "Publisher or source name", 100},
 	{"Channel", "World, Business, Technology…", 100},
 	{"Region", "Global, China, Europe…", 100},
-	{"Feed URLs", "https://feed.xml ; https://fallback.xml", 1200},
+	{"Feed URL", "https://feed.xml ; https://fallback.xml", 1200},
 	{"Delivery", "Official RSS; summaries", 180},
 	{"Source note", "Perspective, ownership, and reading context", 700},
 }
@@ -34,9 +36,11 @@ func (model Model) openSourceManager() (tea.Model, tea.Cmd) {
 	model.managerActive = true
 	model.managerEditing = false
 	model.managerSources = sources
+	model.managerOriginal = append([]feed.Source(nil), sources...)
 	model.managerCursor = 0
 	model.managerOffset = 0
-	model.managerMessage = "Changes are saved immediately. Esc returns and refreshes enabled feeds."
+	model.managerDirty = false
+	model.managerMessage = "Changes save immediately. Esc returns; only new or changed feeds refresh."
 	return model, nil
 }
 
@@ -70,10 +74,10 @@ func (model Model) handleManagerKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, editSourceCatalog()
 	case "esc":
 		model.managerActive = false
-		model.loading = make(map[string]bool)
-		commands := []tea.Cmd{model.loadLocal}
-		commands = append(commands, model.fetchCommands(-1)...)
-		return model, tea.Batch(commands...)
+		if !model.managerDirty {
+			return model, nil
+		}
+		return model, model.refreshChangedSources(model.managerOriginal)
 	case "up", "k":
 		model.managerCursor = max(0, model.managerCursor-1)
 		model.ensureManagerVisible()
@@ -124,17 +128,47 @@ func (model Model) handleManagerKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return model, nil
 }
 
+func (model Model) refreshChangedSources(previous []feed.Source) tea.Cmd {
+	if model.offline {
+		model.status = "Sources saved · offline mode retained cached content"
+		return nil
+	}
+	old := make(map[string]feed.Source, len(previous))
+	for _, source := range previous {
+		old[source.ID] = source
+	}
+	commands := []tea.Cmd{}
+	for index, source := range model.sources {
+		previousSource, exists := old[source.ID]
+		if !exists || previousSource.Disabled || !slices.Equal(previousSource.URLs, source.URLs) {
+			commands = append(commands, model.fetchCommands(index)...)
+		}
+	}
+	if len(commands) == 0 {
+		model.status = "Sources saved; existing content retained."
+		return nil
+	}
+	model.status = "Refreshing new or changed feeds…"
+	commands = append([]tea.Cmd{model.loadLocal}, commands...)
+	return tea.Batch(commands...)
+}
+
 func (model *Model) saveManagerSources(candidate []feed.Source) bool {
 	if err := feed.SaveSources(candidate); err != nil {
 		model.managerMessage = err.Error()
 		return false
 	}
 	model.managerSources = candidate
+	model.managerDirty = true
 	model.applyManagerSources()
 	return true
 }
 
 func (model *Model) applyManagerSources() {
+	activeSource := ""
+	if model.sourceCursor > 0 && model.sourceCursor <= len(model.sources) {
+		activeSource = model.sources[model.sourceCursor-1].ID
+	}
 	enabled := make([]feed.Source, 0, len(model.managerSources))
 	for _, source := range model.managerSources {
 		if !source.Disabled {
@@ -142,8 +176,17 @@ func (model *Model) applyManagerSources() {
 		}
 	}
 	model.sources = enabled
-	model.sourceCursor, model.sourceOffset = 0, 0
-	model.rebuildItems(false)
+	model.sourceCursor = 0
+	if activeSource != "" {
+		for index, source := range enabled {
+			if source.ID == activeSource {
+				model.sourceCursor = index + 1
+				break
+			}
+		}
+	}
+	model.ensureSourceVisible()
+	model.rebuildItems(true)
 }
 
 func (model Model) startSourceForm(index int) (tea.Model, tea.Cmd) {
@@ -166,20 +209,30 @@ func (model Model) startSourceForm(index int) (tea.Model, tea.Cmd) {
 		model.managerInputs[i] = input
 	}
 	model.managerEditing = true
+	model.managerAdvanced = false
 	model.managerEditIndex = index
 	model.managerField = 0
-	model.managerMessage = "Separate fallback feed URLs with semicolons. Ctrl-s saves."
+	model.managerMessage = "Add a feed URL and name. F2 shows advanced fields; Ctrl-s saves."
 	return model, model.focusManagerField(0)
 }
 
-func (model Model) focusManagerField(index int) tea.Cmd {
+func (model Model) managerFormIndices() []int {
+	if model.managerAdvanced {
+		return []int{4, 1, 0, 2, 3, 5, 6}
+	}
+	return []int{4, 1}
+}
+
+func (model Model) focusManagerField(position int) tea.Cmd {
+	indices := model.managerFormIndices()
 	for i := range model.managerInputs {
 		model.managerInputs[i].Blur()
 	}
-	return model.managerInputs[index].Focus()
+	return model.managerInputs[indices[position]].Focus()
 }
 
 func (model Model) handleSourceFormKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
+	indices := model.managerFormIndices()
 	switch message.String() {
 	case "esc":
 		model.managerEditing = false
@@ -188,23 +241,33 @@ func (model Model) handleSourceFormKey(message tea.KeyMsg) (tea.Model, tea.Cmd) 
 		}
 		model.managerMessage = "Edit cancelled; previous changes remain saved."
 		return model, nil
+	case "f2":
+		model.managerAdvanced = !model.managerAdvanced
+		model.managerField = min(model.managerField, len(model.managerFormIndices())-1)
+		if model.managerAdvanced {
+			model.managerMessage = "Advanced: custom ID, channel, region, fallback URLs, delivery, and notes."
+		} else {
+			model.managerMessage = "Simple mode: feed URL and name. F2 shows advanced fields."
+		}
+		return model, model.focusManagerField(model.managerField)
 	case "ctrl+s":
 		return model.saveSourceForm()
 	case "tab", "down":
-		model.managerField = (model.managerField + 1) % len(model.managerInputs)
+		model.managerField = (model.managerField + 1) % len(indices)
 		return model, model.focusManagerField(model.managerField)
 	case "shift+tab", "up":
-		model.managerField = (model.managerField + len(model.managerInputs) - 1) % len(model.managerInputs)
+		model.managerField = (model.managerField + len(indices) - 1) % len(indices)
 		return model, model.focusManagerField(model.managerField)
 	case "enter":
-		if model.managerField == len(model.managerInputs)-1 {
+		if model.managerField == len(indices)-1 {
 			return model.saveSourceForm()
 		}
 		model.managerField++
 		return model, model.focusManagerField(model.managerField)
 	}
 	var command tea.Cmd
-	model.managerInputs[model.managerField], command = model.managerInputs[model.managerField].Update(message)
+	field := indices[model.managerField]
+	model.managerInputs[field], command = model.managerInputs[field].Update(message)
 	return model, command
 }
 
@@ -230,11 +293,10 @@ func (model Model) saveSourceForm() (tea.Model, tea.Cmd) {
 	if model.managerEditIndex >= 0 {
 		source.Disabled = candidate[model.managerEditIndex].Disabled
 		target = model.managerEditIndex
-		candidate[target] = source
 	} else {
-		candidate = append(candidate, source)
+		source.ID = uniqueSourceID(source.ID, source.Name, candidate)
 	}
-	if !model.saveManagerSources(candidate) {
+	if !model.saveManagerSources(candidateForSource(candidate, target, source, model.managerEditIndex)) {
 		return model, nil
 	}
 	model.managerEditing = false
@@ -245,6 +307,49 @@ func (model Model) saveSourceForm() (tea.Model, tea.Cmd) {
 		model.managerInputs[i].Blur()
 	}
 	return model, nil
+}
+
+func candidateForSource(candidate []feed.Source, target int, source feed.Source, editIndex int) []feed.Source {
+	if editIndex >= 0 {
+		candidate[target] = source
+		return candidate
+	}
+	return append(candidate, source)
+}
+
+func uniqueSourceID(id, name string, existing []feed.Source) string {
+	if id != "" {
+		return id
+	}
+	base := strings.ToLower(name)
+	var slug strings.Builder
+	for _, char := range base {
+		if unicode.IsLetter(char) || unicode.IsDigit(char) {
+			slug.WriteRune(char)
+		} else {
+			slug.WriteByte('-')
+		}
+	}
+	base = strings.Trim(slug.String(), "-")
+	for strings.Contains(base, "--") {
+		base = strings.ReplaceAll(base, "--", "-")
+	}
+	if base == "" {
+		base = "source"
+	}
+	used := make(map[string]bool, len(existing))
+	for _, source := range existing {
+		used[source.ID] = true
+	}
+	if !used[base] {
+		return base
+	}
+	for suffix := 2; ; suffix++ {
+		candidate := fmt.Sprintf("%s-%d", base, suffix)
+		if !used[candidate] {
+			return candidate
+		}
+	}
 }
 
 func (model Model) managerVisible() int {
@@ -269,9 +374,8 @@ func (model Model) managerView() string {
 	width := min(112, max(44, model.width-8))
 	height := min(32, max(14, model.height-4))
 	contentWidth := max(30, width-4)
-	enabled := len(model.sources)
 	lines := []string{
-		titleStyle.Render("SOURCE MANAGER") + mutedStyle.Render(fmt.Sprintf("  %d enabled · %d total", enabled, len(model.managerSources))),
+		titleStyle.Render("SOURCE MANAGER") + mutedStyle.Render(fmt.Sprintf("  %d enabled · %d total", len(model.sources), len(model.managerSources))),
 		mutedStyle.Render("enter edit · a add · d delete · space enable/disable · J/K reorder · E JSON"), "",
 		mutedStyle.Render(pad("STATE", 7) + pad("ID", 20) + pad("SOURCE", 22) + "CHANNEL"),
 	}
@@ -294,7 +398,7 @@ func (model Model) managerView() string {
 	if len(model.managerSources) == 0 {
 		lines = append(lines, "", mutedStyle.Render("No sources. Press a to add one."))
 	}
-	lines = append(lines, "", managerMessageStyle(model.managerMessage), mutedStyle.Render("Esc closes and refreshes enabled feeds."))
+	lines = append(lines, "", managerMessageStyle(model.managerMessage), mutedStyle.Render("Esc closes; only new or changed endpoints refresh."))
 	content := panel(width, height, true, joinLines(lines))
 	return baseStyle.Width(model.width).Height(model.height).Render(lipgloss.Place(model.width, model.height, lipgloss.Center, lipgloss.Center, content))
 }
@@ -308,16 +412,17 @@ func (model Model) sourceFormView() string {
 		title = "ADD SOURCE"
 	}
 	lines := []string{titleStyle.Render(title), ""}
-	for index, field := range sourceFormFields {
+	for position, index := range model.managerFormIndices() {
+		field := sourceFormFields[index]
 		input := model.managerInputs[index]
 		input.Width = max(20, contentWidth-14)
 		label := mutedStyle.Render(pad(field.label, 12))
-		if index == model.managerField {
+		if position == model.managerField {
 			label = accentStyle.Render("› " + pad(field.label, 10))
 		}
 		lines = append(lines, label+input.View())
 	}
-	lines = append(lines, "", managerMessageStyle(model.managerMessage), mutedStyle.Render("tab/↑↓ field · enter next · ctrl-s save · esc cancel"))
+	lines = append(lines, "", managerMessageStyle(model.managerMessage), mutedStyle.Render("tab/↑↓ field · enter next · F2 advanced · ctrl-s save · esc cancel"))
 	content := panel(width, height, true, joinLines(lines))
 	return baseStyle.Width(model.width).Height(model.height).Render(lipgloss.Place(model.width, model.height, lipgloss.Center, lipgloss.Center, content))
 }
@@ -326,7 +431,8 @@ func managerMessageStyle(message string) string {
 	if message == "" {
 		return ""
 	}
-	if strings.Contains(strings.ToLower(message), "error") || strings.Contains(strings.ToLower(message), "invalid") || strings.Contains(strings.ToLower(message), "must") || strings.Contains(strings.ToLower(message), "needs") || strings.Contains(strings.ToLower(message), "duplicate") {
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "error") || strings.Contains(lower, "invalid") || strings.Contains(lower, "must") || strings.Contains(lower, "needs") || strings.Contains(lower, "duplicate") {
 		return errorStyle.Render(message)
 	}
 	return amberStyle.Render(message)

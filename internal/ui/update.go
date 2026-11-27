@@ -24,67 +24,67 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case localMsg:
 		model.read = message.read
 		model.remote = message.articles
+		model.firstLaunch = len(message.entries) == 0
 		for id, entry := range message.entries {
-			if current, exists := model.results[id]; exists && !current.FromCache && current.Err == nil {
+			if current, exists := model.results[id]; exists && !current.FromCache && (current.Err == nil || len(current.Items) > 0) {
 				continue
 			}
 			source := model.sourceByID(id)
-			model.results[id] = feed.Result{Source: source, Items: entry.Items, UsedURL: entry.UsedURL, FromCache: true}
+			model.results[id] = feed.Result{Source: source, Items: entry.Items, UsedURL: entry.UsedURL, FetchedAt: entry.FetchedAt, ETag: entry.ETag, LastModified: entry.LastModified, FromCache: true}
 		}
 		model.rebuildItems(false)
 		if model.globalActive {
 			model.filterGlobal()
 		}
-		model.status = "Cached stories ready; live feeds are refreshing."
-		return model, nil
-	case fetchMsg:
-		delete(model.loading, message.result.Source.ID)
-		result := message.result
-		if result.Err != nil {
-			if cached, ok := model.results[result.Source.ID]; ok && cached.FromCache {
-				result.Items, result.UsedURL, result.FromCache = cached.Items, cached.UsedURL, true
-			}
-			model.status = result.Source.Name + ": " + result.Err.Error()
+		if model.offline {
+			model.status = "Offline mode · cached stories and publisher text only"
 		} else {
-			model.status = fmt.Sprintf("%s updated · %d stories", result.Source.Name, len(result.Items))
-		}
-		model.results[result.Source.ID] = result
-		model.rebuildItems(true)
-		if model.globalActive {
-			model.filterGlobal()
-		}
-		if len(model.loading) == 0 && result.Err == nil {
-			if model.failedCount() == 0 {
-				model.status = ""
-			} else {
-				model.status = fmt.Sprintf("%d feeds unavailable; cached stories remain.", model.failedCount())
-			}
-		}
-		if result.Err == nil {
-			return model, model.saveFeed(result)
+			model.status = "Cached stories ready; live feeds are refreshing."
 		}
 		return model, nil
+	case fetchBatchMsg:
+		commands := []tea.Cmd{}
+		for _, message := range message.messages {
+			updated, command := model.applyFetch(message)
+			model = updated.(Model)
+			if command != nil {
+				commands = append(commands, command)
+			}
+		}
+		return model, tea.Batch(commands...)
+	case fetchMsg:
+		return model.applyFetch(message)
 	case sourcesEditedMsg:
 		if message.err != nil {
 			model.status = "Sources were not reloaded: " + message.err.Error()
 			return model, nil
 		}
+		previousSources := model.sources
+		activeSource := ""
+		if model.sourceCursor > 0 && model.sourceCursor <= len(previousSources) {
+			activeSource = previousSources[model.sourceCursor-1].ID
+		}
 		model.sources = message.sources
-		model.sourceCursor, model.sourceOffset = 0, 0
-		model.loading = make(map[string]bool)
-		model.rebuildItems(false)
-		model.status = fmt.Sprintf("Reloaded %d sources; refreshing…", len(model.sources))
-		commands := []tea.Cmd{model.loadLocal}
-		commands = append(commands, model.fetchCommands(-1)...)
-		return model, tea.Batch(commands...)
+		model.sourceCursor = 0
+		for index, source := range model.sources {
+			if source.ID == activeSource {
+				model.sourceCursor = index + 1
+				break
+			}
+		}
+		model.ensureSourceVisible()
+		model.rebuildItems(true)
+		return model, model.refreshChangedSources(previousSources)
 	case remoteMsg:
 		delete(model.remoteLoading, message.id)
 		if message.err != nil {
-			model.status = "Full article: " + message.err.Error()
+			model.remoteErrors[message.id] = message.err.Error()
+			model.status = "Publisher fetch failed · M retries · o opens link"
 			return model, nil
 		}
+		delete(model.remoteErrors, message.id)
 		model.remote[message.id] = message.article
-		model.status = fmt.Sprintf("Full article loaded · %d words", len(strings.Fields(message.article.Text)))
+		model.status = fmt.Sprintf("Publisher text downloaded · %d words", len(strings.Fields(message.article.Text)))
 		if item, ok := model.currentItem(); ok && item.ID == message.id {
 			model.showSummary = false
 			model.updateSelected()
@@ -101,16 +101,49 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if message.err != nil {
 			model.status = "Could not open browser: " + message.err.Error()
 		} else {
+			model.setRead(message.id, true)
 			model.status = "Opened the original article in your browser."
-		}
-		return model, nil
-	case savedReadMsg:
-		if message.err != nil {
-			model.status = "Could not save read state: " + message.err.Error()
 		}
 		return model, nil
 	case tea.KeyMsg:
 		return model.handleKey(message)
+	}
+	return model, nil
+}
+
+func (model Model) applyFetch(message fetchMsg) (tea.Model, tea.Cmd) {
+	if message.generation != model.fetchGeneration[message.result.Source.ID] {
+		return model, nil
+	}
+	delete(model.loading, message.result.Source.ID)
+	result := message.result
+	if result.Err != nil {
+		if previous, ok := model.results[result.Source.ID]; ok && len(previous.Items) > 0 {
+			result.Items = previous.Items
+			result.UsedURL = previous.UsedURL
+			result.FetchedAt = previous.FetchedAt
+			result.ETag = previous.ETag
+			result.LastModified = previous.LastModified
+			result.FromCache = previous.FromCache
+		}
+		model.status = result.Source.Name + ": " + result.Err.Error()
+	} else {
+		model.status = fmt.Sprintf("%s updated · %d stories", result.Source.Name, len(result.Items))
+	}
+	model.results[result.Source.ID] = result
+	model.rebuildItems(true)
+	if model.globalActive {
+		model.filterGlobal()
+	}
+	if len(model.loading) == 0 && result.Err == nil {
+		if model.failedCount() == 0 {
+			model.status = ""
+		} else {
+			model.status = fmt.Sprintf("%d feeds unavailable; cached stories remain.", model.failedCount())
+		}
+	}
+	if result.Err == nil {
+		return model, model.saveFeed(result)
 	}
 	return model, nil
 }
@@ -154,6 +187,26 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return model, nil
 	}
+	if message.String() == "esc" {
+		if model.returnToGlobal && model.focus == readerPane {
+			model.returnToGlobal = false
+			model.globalActive = true
+			model.globalInput.CursorEnd()
+			return model, model.globalInput.Focus()
+		}
+		if model.query != "" {
+			model.query = ""
+			model.search.SetValue("")
+			model.rebuildItems(true)
+			return model, nil
+		}
+		if model.focus == readerPane {
+			model.focus = articlesPane
+			model.resizeReader()
+			model.updateSelected()
+		}
+		return model, nil
+	}
 	if message.String() == "q" {
 		return model, tea.Quit
 	}
@@ -163,9 +216,7 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "/" {
 		model.globalActive = true
-		model.globalInput.SetValue("")
-		model.globalCursor = 0
-		model.globalOffset = 0
+		model.globalInput.CursorEnd()
 		model.filterGlobal()
 		return model, model.globalInput.Focus()
 	}
@@ -191,14 +242,20 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "1" || message.String() == "2" || message.String() == "3" {
 		model.focus = int(message.String()[0] - '1')
+		model.resizeReader()
+		model.updateSelected()
 		return model, nil
 	}
 	if message.String() == "h" || message.Type == tea.KeyLeft {
 		model.focus = max(0, model.focus-1)
+		model.resizeReader()
+		model.updateSelected()
 		return model, nil
 	}
 	if message.String() == "l" || message.Type == tea.KeyRight {
 		model.focus = min(2, model.focus+1)
+		model.resizeReader()
+		model.updateSelected()
 		return model, nil
 	}
 	if message.String() == "e" {
@@ -210,6 +267,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "a" {
 		model.sourceCursor = 0
+		model.returnToGlobal = false
+		model.query = ""
+		model.search.SetValue("")
 		model.sourceOffset = 0
 		model.status = ""
 		model.rebuildItems(false)
@@ -217,6 +277,10 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	if message.String() == "r" {
+		if model.offline {
+			model.status = "Offline mode · no network refresh requested"
+			return model, nil
+		}
 		index := -1
 		if model.sourceCursor > 0 {
 			index = model.sourceCursor - 1
@@ -230,13 +294,16 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if full, cached := model.remote[item.ID]; cached && full.URL != "" {
 				link = full.URL
 			}
-			model.read[item.ID] = true
-			return model, tea.Batch(openBrowser(link), model.saveRead())
+			return model, openBrowser(link, item.ID)
 		}
 		model.status = "This story has no article link."
 		return model, nil
 	}
 	if message.String() == "M" {
+		if model.offline {
+			model.status = "Offline mode · publisher downloads are disabled"
+			return model, nil
+		}
 		if item, ok := model.currentItem(); ok && item.Link != "" {
 			if _, cached := model.remote[item.ID]; cached {
 				model.status = "Full article already cached."
@@ -247,7 +314,8 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return model, nil
 			}
 			model.remoteLoading[item.ID] = true
-			model.status = "Fetching full article from the publisher…"
+			delete(model.remoteErrors, item.ID)
+			model.status = "Fetching publisher text… feed content remains available"
 			model.updateSelected()
 			return model, tea.Batch(model.fetchRemote(item), model.spinner.Tick)
 		}
@@ -293,6 +361,8 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if model.focus == articlesPane {
 			model.focus = readerPane
+			model.resizeReader()
+			model.updateSelected()
 			return model, model.markCurrent(true)
 		}
 		return model, nil
@@ -343,6 +413,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (model Model) cycleSource(delta int) (tea.Model, tea.Cmd) {
 	count := len(model.sources) + 1
 	model.sourceCursor = (model.sourceCursor + delta + count) % count
+	model.returnToGlobal = false
+	model.query = ""
+	model.search.SetValue("")
 	model.ensureSourceVisible()
 	model.rebuildItems(false)
 	model.focus = articlesPane
@@ -354,6 +427,9 @@ func (model Model) move(delta int) (tea.Model, tea.Cmd) {
 	switch model.focus {
 	case sourcesPane:
 		model.sourceCursor = max(0, min(len(model.sources), model.sourceCursor+delta))
+		model.returnToGlobal = false
+		model.query = ""
+		model.search.SetValue("")
 		model.ensureSourceVisible()
 		model.status = ""
 		model.rebuildItems(false)
@@ -371,7 +447,12 @@ func (model Model) move(delta int) (tea.Model, tea.Cmd) {
 }
 
 func (model Model) moveArticle(delta int) (tea.Model, tea.Cmd) {
-	return model.setArticle(model.articleCursor + delta)
+	updated, _ := model.setArticle(model.articleCursor + delta)
+	next := updated.(Model)
+	if next.focus == readerPane {
+		return next, next.markCurrent(true)
+	}
+	return next, nil
 }
 
 func (model Model) setArticle(index int) (tea.Model, tea.Cmd) {
@@ -382,11 +463,16 @@ func (model Model) setArticle(index int) (tea.Model, tea.Cmd) {
 	model.status = ""
 	model.ensureArticleVisible()
 	model.updateSelected()
-	return model, model.markCurrent(true)
+	return model, nil
 }
 
 func (model *Model) resizeReader() {
-	height := max(5, model.height-model.storyRows()-6)
+	if model.width < 68 && model.focus == readerPane {
+		model.reader.Width = max(20, model.width-4)
+		model.reader.Height = max(5, model.height-model.headerLines()-1)
+		return
+	}
+	height := max(5, model.height-model.storyRows()-model.headerLines()-3)
 	width := max(20, model.width-4)
 	if model.width >= 92 && height >= 18 {
 		width = max(30, model.width*2/3-4)
