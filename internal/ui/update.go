@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -84,13 +85,16 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		delete(model.remoteErrors, message.id)
 		model.remote[message.id] = message.article
-		model.status = fmt.Sprintf("Publisher text downloaded · %d words", len(strings.Fields(message.article.Text)))
+		model.status = fmt.Sprintf("Publisher text downloaded · %d words · %s", len(strings.Fields(message.article.Text)), message.article.Duration.Round(time.Millisecond))
 		if item, ok := model.currentItem(); ok && item.ID == message.id {
 			model.showSummary = false
 			model.updateSelected()
 		}
 		return model, model.saveRemote(message.id, message.article)
 	case spinner.TickMsg:
+		if model.still {
+			return model, nil
+		}
 		if len(model.loading) > 0 || len(model.remoteLoading) > 0 {
 			var command tea.Cmd
 			model.spinner, command = model.spinner.Update(message)
@@ -128,7 +132,7 @@ func (model Model) applyFetch(message fetchMsg) (tea.Model, tea.Cmd) {
 		}
 		model.status = result.Source.Name + ": " + result.Err.Error()
 	} else {
-		model.status = fmt.Sprintf("%s updated · %d stories", result.Source.Name, len(result.Items))
+		model.status = fmt.Sprintf("%s updated · %d stories · %s", result.Source.Name, len(result.Items), result.Duration.Round(time.Millisecond))
 	}
 	model.results[result.Source.ID] = result
 	model.rebuildItems(true)
@@ -317,6 +321,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			delete(model.remoteErrors, item.ID)
 			model.status = "Fetching publisher text… feed content remains available"
 			model.updateSelected()
+			if model.still {
+				return model, model.fetchRemote(item)
+			}
 			return model, tea.Batch(model.fetchRemote(item), model.spinner.Tick)
 		}
 		model.status = "This story has no article link."

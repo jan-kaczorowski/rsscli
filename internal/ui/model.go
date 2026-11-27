@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -85,6 +86,8 @@ type Model struct {
 	height               int
 	status               string
 	firstLaunch          bool
+	symbols              symbolSet
+	still                bool
 }
 
 type localMsg struct {
@@ -129,16 +132,22 @@ func New(version string, storage *store.Store, sources []feed.Source, offline bo
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	spin.Style = accentStyle
+	ascii := os.Getenv("RSSCLI_ASCII") == "1" || os.Getenv("TERM") == "dumb"
+	if ascii {
+		spin.Spinner = spinner.Line
+	}
 	return Model{
 		version: version, offline: offline, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
 		results: make(map[string]feed.Result), loading: make(map[string]bool), fetchGeneration: make(map[string]uint64), remote: make(map[string]article.Article),
 		remoteLoading: make(map[string]bool), remoteErrors: make(map[string]string), read: make(map[string]bool),
 		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, spinner: spin,
 		status: "Loading cached stories and refreshing feeds…", firstLaunch: true,
+		symbols: newSymbolSet(ascii), still: os.Getenv("RSSCLI_NO_MOTION") == "1",
 	}
 }
 
 func Run(version string, offline bool) error {
+	configureAccessibility()
 	storage, err := store.New()
 	if err != nil {
 		return fmt.Errorf("initialize cache: %w", err)
@@ -156,7 +165,10 @@ func (model Model) Init() tea.Cmd {
 	if model.offline {
 		return model.loadLocal
 	}
-	commands := []tea.Cmd{model.loadLocal, model.spinner.Tick}
+	commands := []tea.Cmd{model.loadLocal}
+	if !model.still {
+		commands = append(commands, model.spinner.Tick)
+	}
 	commands = append(commands, model.fetchCommands(-1)...)
 	return tea.Batch(commands...)
 }
@@ -197,6 +209,13 @@ func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
 		})
 	}
 	return commands
+}
+
+func (model Model) progress() string {
+	if model.still {
+		return model.symbols.unread
+	}
+	return model.spinner.View()
 }
 
 func (model Model) saveFeed(result feed.Result) tea.Cmd {

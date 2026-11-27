@@ -16,11 +16,13 @@ import (
 const maxArticleSize = 8 << 20
 
 type Article struct {
-	Title    string `json:"title"`
-	Byline   string `json:"byline"`
-	SiteName string `json:"site_name"`
-	URL      string `json:"url"`
-	Text     string `json:"text"`
+	Title    string        `json:"title"`
+	Byline   string        `json:"byline"`
+	SiteName string        `json:"site_name"`
+	URL      string        `json:"url"`
+	Text     string        `json:"text"`
+	Duration time.Duration `json:"-"`
+	Outcome  string        `json:"-"`
 }
 
 type Client struct {
@@ -31,7 +33,15 @@ func NewClient() *Client {
 	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
-func (client *Client) Fetch(rawURL string) (Article, error) {
+func (client *Client) Fetch(rawURL string) (result Article, err error) {
+	started := time.Now()
+	defer func() {
+		result.Duration = time.Since(started)
+		result.Outcome = "ok"
+		if err != nil {
+			result.Outcome = "error"
+		}
+	}()
 	originalURL, err := resolveGoogleNews(client.HTTP, rawURL)
 	if err != nil {
 		return Article{}, fmt.Errorf("resolve publisher URL: %w", err)

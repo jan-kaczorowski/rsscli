@@ -76,13 +76,13 @@ func (model Model) headerLines() int {
 
 func (model Model) mastheadView() string {
 	left := logoStyle.Render("rss.cli")
-	status := liveStyle.Render("● READY")
+	status := liveStyle.Render(model.symbols.unread + " READY")
 	if model.offline {
-		status = amberStyle.Render("● OFFLINE")
+		status = amberStyle.Render(model.symbols.unread + " OFFLINE")
 	} else if len(model.loading) > 0 {
-		status = accentStyle.Render(fmt.Sprintf("%s SYNC %d", model.spinner.View(), len(model.loading)))
+		status = accentStyle.Render(fmt.Sprintf("%s SYNC %d", model.progress(), len(model.loading)))
 	} else if model.failedCount() > 0 {
-		status = amberStyle.Render(fmt.Sprintf("● %d STALE", model.failedCount()))
+		status = amberStyle.Render(fmt.Sprintf("%s %d STALE", model.symbols.unread, model.failedCount()))
 	}
 	sourceLabel := "sources"
 	if len(model.sources) == 1 {
@@ -117,7 +117,7 @@ func (model Model) sourceTabsView() string {
 	used := 0
 	parts := []string{}
 	if start > 0 {
-		parts = append(parts, mutedStyle.Render("‹"))
+		parts = append(parts, mutedStyle.Render(model.symbols.left))
 		used = 2
 	}
 	end := start
@@ -138,7 +138,7 @@ func (model Model) sourceTabsView() string {
 	}
 	hidden := len(model.sources) + 1 - end
 	if hidden > 0 {
-		parts = append(parts, mutedStyle.Render(fmt.Sprintf("+%d more ›", hidden)))
+		parts = append(parts, mutedStyle.Render(fmt.Sprintf("+%d more %s", hidden, model.symbols.right)))
 	}
 	return strings.Join(parts, "  ")
 }
@@ -206,7 +206,7 @@ func (model Model) storiesView() string {
 	if len(model.items) == 0 {
 		message := "No stories in this view. Press r to refresh or / to search every source."
 		if len(model.loading) > 0 {
-			message = model.spinner.View() + " Fetching feeds…"
+			message = model.progress() + " Fetching feeds…"
 		}
 		lines = append(lines, mutedStyle.Render("  "+message))
 	}
@@ -215,20 +215,21 @@ func (model Model) storiesView() string {
 	for index := start; index < end; index++ {
 		item := model.items[index]
 		source := model.sourceByID(item.SourceID)
-		dot := mutedStyle.Render("·") + " "
+		dot := mutedStyle.Render(model.symbols.read) + " "
 		if !model.read[item.ID] {
-			dot = accentStyle.Render("●") + " "
+			dot = accentStyle.Render(model.symbols.unread) + " "
 		}
 		age := mutedStyle.Render(fmt.Sprintf("%6s", compactTime(item)))
 		sourceLabel := sourceAccent(source.ID).Render(pad(source.Name, sourceWidth))
 		title := articleTitleStyle.Render(truncate(item.Title, titleWidth))
 		row := dot + age + "  " + sourceLabel + " " + title
 		if index == model.articleCursor {
-			unread := "·"
+			unread := model.symbols.read
 			if !model.read[item.ID] {
-				unread = "●"
+				unread = model.symbols.unread
 			}
-			selected := "›" + unread + fmt.Sprintf("%6s", compactTime(item)) + "  " + pad(source.Name, sourceWidth) + " " + truncate(item.Title, titleWidth)
+			selected := model.symbols.selected + unread + fmt.Sprintf("%6s", compactTime(item)) + "  " +
+				sourceAccent(source.ID).Render(pad(source.Name, sourceWidth)) + " " + title
 			style := selectedStyle
 			if model.focus == articlesPane {
 				style = activeRowStyle
@@ -266,7 +267,7 @@ func (model Model) readerView(width, height int) string {
 	model.reader.Width = max(20, leftWidth-2)
 	model.reader.Height = max(1, height)
 	left := lipgloss.NewStyle().Width(leftWidth).Height(height).Padding(0, 1).Render(model.reader.View())
-	divider := dividerStyle.Render(strings.Repeat("│\n", max(1, height-1)) + "│")
+	divider := dividerStyle.Render(strings.Repeat(model.symbols.vertical+"\n", max(1, height-1)) + model.symbols.vertical)
 	right := model.metadataView(rightWidth, height)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, divider, right)
 }
@@ -300,12 +301,12 @@ func (model Model) metadataView(width, height int) string {
 	}
 	lines = append(lines, joinLines(wrap(published, contentWidth)), "", mutedStyle.Render("CONTENT"))
 	if full, cached := model.remote[item.ID]; cached {
-		lines = append(lines, liveStyle.Render("✓ Publisher text · cached"))
+		lines = append(lines, liveStyle.Render(model.symbols.ok+" Publisher text · cached"))
 		if full.SiteName != "" && full.SiteName != source.Name {
 			lines = append(lines, mutedStyle.Render(truncate(full.SiteName, contentWidth)))
 		}
 	} else if model.remoteLoading[item.ID] {
-		lines = append(lines, accentStyle.Render(model.spinner.View()+" Publisher text pending"))
+		lines = append(lines, accentStyle.Render(model.progress()+" Publisher text pending"))
 	} else if failure := model.remoteErrors[item.ID]; failure != "" {
 		lines = append(lines, errorStyle.Render("Download failed"), errorStyle.Render(joinLines(wrap(failure, contentWidth))))
 	} else if item.Content != "" {
@@ -393,7 +394,7 @@ func (model Model) articleText(item feed.Item) string {
 		lines = append(lines, "", errorStyle.Render(joinLines(wrap("Publisher text failed: "+failure+" · M retries · o opens link", width))))
 	}
 	if model.remoteLoading[item.ID] {
-		lines = append(lines, "", accentStyle.Render(model.spinner.View()+" Fetching publisher text; feed content remains available…"))
+		lines = append(lines, "", accentStyle.Render(model.progress()+" Fetching publisher text; feed content remains available…"))
 	}
 	if model.sourceInfo && compact {
 		lines = append(lines, "", amberStyle.Render("PERSPECTIVE"), mutedStyle.Render(joinLines(wrap(source.Note, width))))
@@ -462,7 +463,7 @@ func (model Model) footerHints() string {
 }
 
 func (model Model) divider(width int) string {
-	return dividerStyle.Render(strings.Repeat("─", max(1, width)))
+	return dividerStyle.Render(strings.Repeat(model.symbols.horizontal, max(1, width)))
 }
 
 func sourceAccent(id string) lipgloss.Style {

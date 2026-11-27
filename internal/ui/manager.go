@@ -383,13 +383,13 @@ func (model Model) managerView() string {
 	end := min(len(model.managerSources), start+model.managerVisible())
 	for index := start; index < end; index++ {
 		source := model.managerSources[index]
-		state := "✓ on"
+		state := model.symbols.ok + " on"
 		if source.Disabled {
-			state = "× off"
+			state = model.symbols.off + " off"
 		}
 		row := truncate(pad(state, 7)+pad(source.ID, 20)+pad(source.Name, 22)+source.Channel, contentWidth)
 		if index == model.managerCursor {
-			row = activeRowStyle.Width(contentWidth).Render("›" + truncate(pad(state, 6)+pad(source.ID, 20)+pad(source.Name, 22)+source.Channel, contentWidth-1))
+			row = activeRowStyle.Width(contentWidth).Render(model.symbols.selected + truncate(pad(state, 6)+pad(source.ID, 20)+pad(source.Name, 22)+source.Channel, contentWidth-1))
 		} else if source.Disabled {
 			row = mutedStyle.Render(row)
 		}
@@ -418,7 +418,7 @@ func (model Model) sourceFormView() string {
 		input.Width = max(20, contentWidth-14)
 		label := mutedStyle.Render(pad(field.label, 12))
 		if position == model.managerField {
-			label = accentStyle.Render("› " + pad(field.label, 10))
+			label = accentStyle.Render(model.symbols.selected + " " + pad(field.label, 10))
 		}
 		lines = append(lines, label+input.View())
 	}

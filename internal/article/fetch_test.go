@@ -20,6 +20,9 @@ func TestFetchExtractsPublisherText(t *testing.T) {
 	if !strings.Contains(result.Text, "substantial paragraph") || result.URL != server.URL {
 		t.Fatalf("unexpected extraction: %#v", result)
 	}
+	if result.Outcome != "ok" || result.Duration <= 0 {
+		t.Fatalf("unexpected extraction diagnostics: %#v", result)
+	}
 }
 
 func TestFetchReportsPublisherFailure(t *testing.T) {

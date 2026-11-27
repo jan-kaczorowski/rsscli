@@ -137,7 +137,7 @@ func (model Model) globalSearchView() string {
 	lines := []string{
 		titleStyle.Render("GLOBAL SEARCH") + mutedStyle.Render(fmt.Sprintf("  %d of %d matches · loaded stories, all sources", len(model.globalItems), model.globalTotal)),
 		input.View(),
-		mutedStyle.Render(strings.Repeat("─", contentWidth)),
+		mutedStyle.Render(strings.Repeat(model.symbols.horizontal, contentWidth)),
 	}
 	if len(model.globalItems) == 0 {
 		lines = append(lines, "", mutedStyle.Render("No matching stories. Try fewer or different keywords."))
@@ -152,7 +152,7 @@ func (model Model) globalSearchView() string {
 		meta := truncate(source.Name+" / "+source.Channel+" · "+relativeTime(item.Published), contentWidth-2)
 		row := titleStyle.Render(title) + "\n" + mutedStyle.Render(meta)
 		if index == model.globalCursor {
-			row = selectedStyle.Width(contentWidth).Render("› " + title + "\n  " + meta)
+			row = selectedStyle.Width(contentWidth).Render(model.symbols.selected + " " + title + "\n  " + meta)
 		}
 		lines = append(lines, row)
 	}

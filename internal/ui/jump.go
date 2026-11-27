@@ -107,7 +107,7 @@ func (model Model) sourceJumpView() string {
 	lines := []string{
 		titleStyle.Render("JUMP TO SOURCE") + mutedStyle.Render(fmt.Sprintf("  %d matches", len(model.sourceItems))),
 		input.View(),
-		mutedStyle.Render(strings.Repeat("─", contentWidth)),
+		mutedStyle.Render(strings.Repeat(model.symbols.horizontal, contentWidth)),
 	}
 	start := min(model.sourcePickOffset, len(model.sourceItems))
 	end := min(len(model.sourceItems), start+model.sourcePickVisible())
@@ -129,7 +129,7 @@ func (model Model) sourceJumpView() string {
 		title := truncate(fmt.Sprintf("%s  %d", name, count), contentWidth-2)
 		rowText := titleStyle.Render(title) + "\n" + mutedStyle.Render(truncate(meta, contentWidth-2))
 		if row == model.sourceCursorPick {
-			rowText = selectedStyle.Width(contentWidth).Render("› " + title + "\n  " + meta)
+			rowText = selectedStyle.Width(contentWidth).Render(model.symbols.selected + " " + title + "\n  " + meta)
 		}
 		lines = append(lines, rowText)
 	}

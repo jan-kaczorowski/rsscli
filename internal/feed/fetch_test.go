@@ -40,6 +40,9 @@ func TestFetchConditionalRequestAndNotModified(t *testing.T) {
 	if requests.Load() != 2 || second.FetchedAt.Before(first.FetchedAt) {
 		t.Fatalf("conditional refresh did not complete correctly")
 	}
+	if second.Outcome != "not-modified" || second.Duration <= 0 || second.Attempts != 1 {
+		t.Fatalf("unexpected diagnostics: outcome=%q duration=%s attempts=%d", second.Outcome, second.Duration, second.Attempts)
+	}
 }
 
 func TestFetchFallback(t *testing.T) {
@@ -55,6 +58,9 @@ func TestFetchFallback(t *testing.T) {
 	result := NewClient().Fetch(source)
 	if result.Err != nil || result.UsedURL != server.URL+"/feed" || len(result.Items) != 1 {
 		t.Fatalf("unexpected fallback result: %#v", result)
+	}
+	if result.Outcome != "ok" || result.Attempts != 2 || result.Duration <= 0 {
+		t.Fatalf("unexpected fallback diagnostics: %#v", result)
 	}
 }
 

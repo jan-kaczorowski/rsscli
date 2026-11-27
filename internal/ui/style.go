@@ -1,6 +1,11 @@
 package ui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"os"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+)
 
 const (
 	colorBackground = "#16161E"
@@ -32,3 +37,32 @@ var (
 	articleTitleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colorText)).Bold(true)
 	logoStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBlue)).Bold(true)
 )
+
+type symbolSet struct {
+	selected, unread, read, ok, off   string
+	left, right, vertical, horizontal string
+}
+
+func newSymbolSet(ascii bool) symbolSet {
+	if ascii {
+		return symbolSet{selected: ">", unread: "*", read: ".", ok: "+", off: "x", left: "<", right: ">", vertical: "|", horizontal: "-"}
+	}
+	return symbolSet{selected: "›", unread: "●", read: "·", ok: "✓", off: "×", left: "‹", right: "›", vertical: "│", horizontal: "─"}
+}
+
+func configureAccessibility() {
+	ascii := os.Getenv("RSSCLI_ASCII") == "1" || os.Getenv("TERM") == "dumb"
+	if _, noColor := os.LookupEnv("NO_COLOR"); noColor || os.Getenv("TERM") == "dumb" {
+		lipgloss.DefaultRenderer().SetColorProfile(termenv.Ascii)
+	}
+	if ascii {
+		panelStyle = panelStyle.Border(lipgloss.ASCIIBorder())
+		focusedPanelStyle = panelStyle.BorderForeground(lipgloss.Color(colorBlue))
+	}
+	if os.Getenv("RSSCLI_HIGH_CONTRAST") == "1" {
+		mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D5DEF5"))
+		selectedStyle = lipgloss.NewStyle().Background(lipgloss.Color("#405A92")).Foreground(lipgloss.Color("#FFFFFF"))
+		activeRowStyle = lipgloss.NewStyle().Background(lipgloss.Color("#A6C8FF")).Foreground(lipgloss.Color("#000000")).Bold(true)
+		errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF9E9E"))
+	}
+}

@@ -44,6 +44,10 @@ func NewAt(path string) (*Store, error) {
 	return &Store{path: path}, nil
 }
 
+func (store *Store) Path() string {
+	return store.path
+}
+
 func (store *Store) LoadFeeds() map[string]Entry {
 	store.mu.Lock()
 	defer store.mu.Unlock()

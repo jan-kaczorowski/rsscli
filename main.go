@@ -48,6 +48,11 @@ func run(args []string) error {
 		return err
 	case "edit-sources":
 		return editSources()
+	case "doctor":
+		if len(args) > 2 || len(args) == 2 && args[1] != "--online" {
+			return fmt.Errorf("usage: rsscli doctor [--online]")
+		}
+		return runDoctor(len(args) == 2)
 	case "read":
 		if len(args) < 2 || len(args) > 5 {
 			return fmt.Errorf("usage: rsscli read FEED [ARTICLE] [--full] [--offline]")
@@ -67,6 +72,8 @@ USAGE
   rsscli feeds              List enabled feeds and their IDs
   rsscli sources            Print the editable source configuration path
   rsscli edit-sources       Edit sources in $EDITOR
+  rsscli doctor             Check local configuration and cache health
+  rsscli doctor --online    Run bounded live feed diagnostics
   rsscli read FEED          Fetch and list current articles
   rsscli read FEED N        Read article N without opening the TUI
   rsscli read FEED N --full Fetch and read the publisher's full article

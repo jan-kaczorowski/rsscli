@@ -2,9 +2,8 @@ package ui
 
 import (
 	"strings"
-	"unicode/utf8"
 
-	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 )
 
 func wrap(text string, width int) []string {
@@ -23,22 +22,21 @@ func wrap(text string, width int) []string {
 		}
 		line := ""
 		for _, word := range words {
-			for runewidth.StringWidth(word) > width {
+			for uniseg.StringWidth(word) > width {
 				if line != "" {
 					lines = append(lines, line)
 					line = ""
 				}
-				part := runewidth.Truncate(word, width, "")
-				consumed := utf8.RuneCountInString(part)
-				if consumed == 0 {
+				part, remainder := takeWidth(word, width)
+				if part == "" {
 					break
 				}
 				lines = append(lines, part)
-				word = string([]rune(word)[consumed:])
+				word = remainder
 			}
 			if line == "" {
 				line = word
-			} else if runewidth.StringWidth(line)+1+runewidth.StringWidth(word) <= width {
+			} else if uniseg.StringWidth(line)+1+uniseg.StringWidth(word) <= width {
 				line += " " + word
 			} else {
 				lines = append(lines, line)
@@ -52,15 +50,41 @@ func wrap(text string, width int) []string {
 	return lines
 }
 
+func takeWidth(text string, width int) (string, string) {
+	if width <= 0 {
+		return "", text
+	}
+	consumed := 0
+	used := 0
+	graphemes := uniseg.NewGraphemes(text)
+	for graphemes.Next() {
+		clusterWidth := uniseg.StringWidth(graphemes.Str())
+		if used+clusterWidth > width {
+			break
+		}
+		_, consumed = graphemes.Positions()
+		used += clusterWidth
+	}
+	return text[:consumed], text[consumed:]
+}
+
 func truncate(text string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	return runewidth.Truncate(text, width, "…")
+	if uniseg.StringWidth(text) <= width {
+		return text
+	}
+	if width == 1 {
+		return "…"
+	}
+	part, _ := takeWidth(text, width-1)
+	return part + "…"
 }
 
 func pad(text string, width int) string {
-	return truncate(text, width) + strings.Repeat(" ", max(0, width-runewidth.StringWidth(truncate(text, width))))
+	truncated := truncate(text, width)
+	return truncated + strings.Repeat(" ", max(0, width-uniseg.StringWidth(truncated)))
 }
 
 func joinLines(lines []string) string {

@@ -23,6 +23,9 @@ type Result struct {
 	ETag         string
 	LastModified string
 	FromCache    bool
+	Duration     time.Duration
+	Attempts     int
+	Outcome      string
 	Err          error
 }
 
@@ -42,7 +45,24 @@ func NewClient() *Client {
 	return &Client{HTTP: &http.Client{}, overallTimeout: defaultFeedTimeout}
 }
 
-func (client *Client) Fetch(source Source, previousResults ...Result) Result {
+func (client *Client) Fetch(source Source, previousResults ...Result) (result Result) {
+	started := time.Now()
+	attempts := 0
+	outcome := ""
+	defer func() {
+		result.Duration = time.Since(started)
+		result.Attempts = attempts
+		switch {
+		case result.Err != nil:
+			result.Outcome = "error"
+		case outcome != "":
+			result.Outcome = outcome
+		case len(result.Items) == 0:
+			result.Outcome = "empty"
+		default:
+			result.Outcome = "ok"
+		}
+	}()
 	previous := Result{}
 	if len(previousResults) > 0 {
 		previous = previousResults[0]
@@ -55,6 +75,7 @@ func (client *Client) Fetch(source Source, previousResults ...Result) Result {
 	defer cancel()
 	var failures []string
 	for _, url := range source.URLs {
+		attempts++
 		conditional := Result{}
 		if previous.UsedURL == url {
 			conditional = previous
@@ -64,6 +85,7 @@ func (client *Client) Fetch(source Source, previousResults ...Result) Result {
 			if len(previous.Items) == 0 {
 				err = fmt.Errorf("%s returned 304 without cached stories", shortHost(url))
 			} else {
+				outcome = "not-modified"
 				return Result{
 					Source: source, Items: previous.Items, UsedURL: url, FetchedAt: time.Now(),
 					ETag: first(response.etag, previous.ETag), LastModified: first(response.lastModified, previous.LastModified),

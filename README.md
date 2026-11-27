@@ -110,6 +110,33 @@ Reuters, AP, and Caixin try legacy or official endpoints before labeled Google N
 
 Searches, read state, article contents, and configuration remain local. rsscli has no telemetry or background analytics. Network requests occur during startup/manual refreshes and when `M` or browser opening is explicitly requested, except in offline mode.
 
+## Diagnostics, accessibility, and performance
+
+Run local health checks without network access:
+
+```sh
+rsscli doctor
+```
+
+This validates the source catalog, checks cache writability, and reports cached story/article counts, per-feed age, and delivery route. `rsscli doctor --online` performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
+
+Terminal accessibility can be controlled with environment variables:
+
+| Variable | Effect |
+|---|---|
+| `NO_COLOR=1` | Disable colors explicitly |
+| `RSSCLI_ASCII=1` | Use ASCII selection, status, and rule symbols |
+| `RSSCLI_NO_MOTION=1` | Replace animated progress with a static marker |
+| `RSSCLI_HIGH_CONTRAST=1` | Use brighter text and stronger selection contrast |
+
+`TERM=dumb` also enables uncolored ASCII output. Article wrapping and truncation preserve Unicode grapheme clusters, including combining characters and joined emoji.
+
+Run the 1,000-story performance baseline with:
+
+```sh
+go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
+```
+
 ## Build release artifacts
 
 ```sh

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,10 @@ import (
 
 func newTestModel(t *testing.T) Model {
 	t.Helper()
+	t.Setenv("TERM", "xterm-256color")
+	if os.Getenv("RSSCLI_ASCII") != "1" {
+		t.Setenv("RSSCLI_ASCII", "0")
+	}
 	storage, err := store.NewAt(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
