@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -37,28 +38,42 @@ func runDoctor(online bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Cache:         %s\n", storage.Path())
-	probe, err := os.CreateTemp(storage.Path(), "doctor-write-check-*")
-	if err != nil {
-		fmt.Printf("Cache writes:  failed: %v\n", err)
-	} else {
-		probe.Close()
-		_ = os.Remove(probe.Name())
-		fmt.Println("Cache writes:  available")
-	}
-	entries := storage.LoadFeeds()
+	fmt.Printf("Cache:         %s (limit %s)\n", storage.Path(), diagnosticBytes(storage.CacheLimit()))
+	fmt.Printf("Read state:    %s\n", storage.ReadPath())
+	cacheWriteErr := probeWrites(storage.Path())
+	printWriteHealth("Cache writes:", cacheWriteErr)
+	stateWriteErr := probeWrites(storage.StatePath())
+	printWriteHealth("State writes:", stateWriteErr)
+	entries, feedErr := storage.LoadFeeds()
+	read, readErr := storage.LoadRead()
+	articles, articleErr := storage.LoadArticles()
+	usage, usageErr := storage.CacheUsage()
 	stories := 0
 	for _, entry := range entries {
 		stories += len(entry.Items)
 	}
-	fmt.Printf("Cached data:   %d feeds · %d stories · %d downloaded articles\n\n", len(entries), stories, len(storage.LoadArticles()))
-	if configErr != nil {
-		return configErr
+	printStorageHealth("Feed cache:", len(entries), "feeds", feedErr)
+	printStorageHealth("Article cache:", len(articles), "downloaded articles", articleErr)
+	printStorageHealth("Read history:", len(read), "stories marked read", readErr)
+	if usageErr != nil {
+		fmt.Printf("Cache usage:   failed: %v\n", usageErr)
+	} else {
+		fmt.Printf("Cache usage:   %s / %s\n", diagnosticBytes(usage), diagnosticBytes(storage.CacheLimit()))
+	}
+	fmt.Printf("Cached data:   %d feeds · %d stories · %d downloaded articles\n\n", len(entries), stories, len(articles))
+	localErr := errors.Join(configErr, cacheWriteErr, stateWriteErr, feedErr, readErr, articleErr, usageErr)
+	if localErr != nil {
+		printRecoveryGuidance()
+	}
+	if configErr == nil && feedErr == nil {
+		printCachedFeedHealth(sources, entries)
 	}
 	if !online {
-		printCachedFeedHealth(sources, entries)
 		fmt.Println("\nLocal checks only. Use rsscli doctor --online for live feed checks.")
-		return nil
+		return localErr
+	}
+	if configErr != nil {
+		return localErr
 	}
 
 	enabledSources := make([]feed.Source, 0, len(sources))
@@ -79,9 +94,41 @@ func runDoctor(online bool) error {
 	}
 	writer.Flush()
 	if failed > 0 {
-		return fmt.Errorf("%d of %d live feed checks failed", failed, len(results))
+		return errors.Join(localErr, fmt.Errorf("%d of %d live feed checks failed", failed, len(results)))
 	}
-	return nil
+	return localErr
+}
+
+func probeWrites(path string) error {
+	probe, err := os.CreateTemp(path, "doctor-write-check-*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(probe.Close(), os.Remove(probe.Name()))
+}
+
+func printWriteHealth(label string, err error) {
+	if err != nil {
+		fmt.Printf("%-15s failed: %v\n", label, err)
+	} else {
+		fmt.Printf("%-15s available\n", label)
+	}
+}
+
+func printStorageHealth(label string, count int, noun string, err error) {
+	if err != nil {
+		fmt.Printf("%-15s invalid: %v\n", label, err)
+	} else {
+		fmt.Printf("%-15s valid · %d %s\n", label, count, noun)
+	}
+}
+
+func printRecoveryGuidance() {
+	fmt.Println("\nRecovery:")
+	fmt.Println("  Repair the listed JSON in place, or quit rsscli and move that file aside to reset only it.")
+	fmt.Println("  Corrupt originals are not overwritten; a .corrupt backup is created when possible.")
+	fmt.Println("  Use rsscli edit-sources for source errors. Read state is separate from disposable cache files.")
+	fmt.Println("  Run rsscli doctor again after every repair.")
 }
 
 func printCachedFeedHealth(sources []feed.Source, entries map[string]store.Entry) {
@@ -144,6 +191,10 @@ func diagnosticDuration(duration time.Duration) string {
 		return duration.Round(time.Millisecond).String()
 	}
 	return duration.Round(100 * time.Millisecond).String()
+}
+
+func diagnosticBytes(bytes int64) string {
+	return fmt.Sprintf("%.1f MiB", float64(bytes)/(1<<20))
 }
 
 func cacheAge(fetchedAt time.Time) string {

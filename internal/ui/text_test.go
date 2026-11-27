@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -33,6 +34,14 @@ func TestASCIIAccessibilityMode(t *testing.T) {
 	}
 	if strings.Contains(view, "─") || strings.Contains(view, "│") {
 		t.Fatal("Unicode rules remained in ASCII mode")
+	}
+}
+
+func TestSelectedSourceUsesContrastSafeColor(t *testing.T) {
+	style := selectedSourceStyle("straits-world", lipgloss.Color(colorBlue), lipgloss.Color(colorBackground))
+	foreground, ok := style.GetForeground().(lipgloss.Color)
+	if !ok || foreground != lipgloss.Color(colorBackground) {
+		t.Fatalf("same-color source text was not replaced: %v", style.GetForeground())
 	}
 }
 

@@ -228,12 +228,25 @@ func (model Model) storiesView() string {
 			if !model.read[item.ID] {
 				unread = model.symbols.unread
 			}
-			selected := model.symbols.selected + unread + fmt.Sprintf("%6s", compactTime(item)) + "  " +
-				sourceAccent(source.ID).Render(pad(source.Name, sourceWidth)) + " " + title
+			background := lipgloss.Color(colorSelection)
+			foreground := lipgloss.Color(colorBright)
 			style := selectedStyle
 			if model.focus == articlesPane {
+				background = lipgloss.Color(colorBlue)
+				foreground = lipgloss.Color(colorBackground)
 				style = activeRowStyle
 			}
+			if value, ok := style.GetBackground().(lipgloss.Color); ok {
+				background = value
+			}
+			if value, ok := style.GetForeground().(lipgloss.Color); ok {
+				foreground = value
+			}
+			segmentStyle := lipgloss.NewStyle().Foreground(foreground).Background(background).Bold(true)
+			selected := segmentStyle.Render(model.symbols.selected+unread+fmt.Sprintf("%6s", compactTime(item))+"  ") +
+				selectedSourceStyle(source.ID, background, foreground).Render(pad(source.Name, sourceWidth)) +
+				segmentStyle.Render(" ") +
+				articleTitleStyle.Foreground(foreground).Background(background).Render(truncate(item.Title, titleWidth))
 			row = style.Width(model.width).Render(selected)
 		}
 		lines = append(lines, row)
@@ -438,30 +451,6 @@ func (model Model) footerView() string {
 	return left + "  " + center + strings.Repeat(" ", gap) + mutedStyle.Render(position)
 }
 
-func (model Model) footerHints() string {
-	key := func(name, action string) string {
-		return accentStyle.Render(name) + mutedStyle.Render(" "+action+"  ")
-	}
-	if model.width < 100 {
-		switch model.focus {
-		case readerPane:
-			return key("j/k", "scroll") + key("h", "back") + key("m", "view") + key("q", "quit")
-		case sourcesPane:
-			return key("j/k", "source") + key("Enter", "headlines") + key("q", "quit")
-		default:
-			return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("s", "jump") + key("/", "search") + key("q", "quit")
-		}
-	}
-	switch model.focus {
-	case readerPane:
-		return key("j/k", "scroll") + key("h", "headlines") + key("m", "full/summary") + key("o", "original") + key("/", "search") + key("q", "quit")
-	case sourcesPane:
-		return key("j/k", "select source") + key("Enter", "headlines") + key("Tab", "next source") + key("s", "jump") + key("q", "quit")
-	default:
-		return key("j/k", "select") + key("Enter", "read") + key("Tab", "source") + key("s", "jump") + key("/", "search") + key("o", "original") + key("q", "quit")
-	}
-}
-
 func (model Model) divider(width int) string {
 	return dividerStyle.Render(strings.Repeat(model.symbols.horizontal, max(1, width)))
 }
@@ -496,29 +485,6 @@ func panel(width, height int, focused bool, content string) string {
 }
 
 func (model Model) helpView() string {
-	left := `NAVIGATE
-j / k, ↑ / ↓     Move or scroll
-h / l, ← / →     Switch headlines / article
-tab / shift-tab  Cycle source tabs
-1 2 3            Sources / headlines / article
-enter            Select tab / read story
-g / G            Top / bottom
-[ / ]            Previous / next story
-
-ACTIONS
-/                Global story search
-f                Filter current source
-s                Jump to a source
-e                Manage sources in the app
-E                Edit source JSON in $EDITOR
-a                All sources
-r                Refresh selected / all
-o                Open original article
-M                Fetch full article text
-m                Toggle full / feed summary
-u                Toggle read / unread
-i                Toggle source notes
-q                Quit`
 	right := `READING WELL
 Reuters & AP     Factual wire baseline
 BBC & DW         Public-broadcaster view
@@ -534,19 +500,11 @@ m switches downloaded text and the original feed text.
 A failed live refresh leaves cached stories available.
 Source notes are available with i.`
 	if model.width < 100 || model.height < 32 {
-		compact := `NAVIGATE
-j/k move · h/l headlines/article · Tab source
-Enter read · g/G top/bottom · [/] previous/next
-
-ACTIONS
-/ global · s source · f filter · a all
-e manage · E JSON · r refresh · o original
-M fetch · m full/summary · u read/unread
-i source notes · q quit`
-		content := logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" + compact +
-			"\n\n" + accentStyle.Render("Press ?, Esc, or q to return.")
+		content := logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" + compactHelp(max(20, model.width-4)) +
+			"\n" + accentStyle.Render("Press ?, Esc, or q to return.")
 		return baseStyle.Width(model.width).Height(model.height).Padding(0, 1).Render(content)
 	}
+	left := fullHelpGroup(navigationHelp) + "\n\n" + fullHelpGroup(actionHelp)
 	content := logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" +
 		lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", 5), mutedStyle.Render(right)) +
 		"\n\n" + accentStyle.Render("Press ?, Esc, or q to return.")

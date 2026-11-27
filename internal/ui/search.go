@@ -6,9 +6,88 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rivo/uniseg"
+	"golang.org/x/text/unicode/norm"
 
 	"rsscli/internal/feed"
 )
+
+const globalSearchScope = "Loaded stories · headlines, summaries, authors, and source labels"
+
+func normalizeSearch(value string) string {
+	return strings.ToLower(norm.NFC.String(value))
+}
+
+func matchExcerpt(item feed.Item, source feed.Source, query string, width int) string {
+	title := normalizeSearch(item.Title)
+	fields := []struct {
+		label string
+		value string
+	}{
+		{"Summary", item.Summary},
+		{"Author", item.Author},
+		{"Source", source.Name + " / " + source.Channel},
+	}
+	for _, term := range strings.Fields(normalizeSearch(query)) {
+		if strings.Contains(title, term) {
+			continue
+		}
+		for _, field := range fields {
+			if strings.Contains(normalizeSearch(field.value), term) {
+				return field.label + ": " + excerptAround(field.value, term, max(1, width-lipgloss.Width(field.label)-2))
+			}
+		}
+	}
+	return ""
+}
+
+func excerptAround(text, term string, width int) string {
+	text = norm.NFC.String(strings.Join(strings.Fields(text), " "))
+	if width <= 0 || text == "" {
+		return ""
+	}
+	runes := []rune(text)
+	lower := []rune(strings.ToLower(text))
+	needle := []rune(normalizeSearch(term))
+	position := -1
+	for index := 0; index+len(needle) <= len(lower); index++ {
+		if string(lower[index:index+len(needle)]) == string(needle) {
+			position = index
+			break
+		}
+	}
+	if position < 0 || uniseg.StringWidth(text) <= width {
+		return truncate(text, width)
+	}
+	before := string(runes[:position])
+	prefix := tailWidth(before, min(24, max(0, width/3)))
+	excerpt := prefix + string(runes[position:])
+	if prefix != before {
+		excerpt = "…" + excerpt
+	}
+	return truncate(excerpt, width)
+}
+
+func tailWidth(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	clusters := []string{}
+	graphemes := uniseg.NewGraphemes(text)
+	for graphemes.Next() {
+		clusters = append(clusters, graphemes.Str())
+	}
+	used, start := 0, len(clusters)
+	for start > 0 {
+		clusterWidth := uniseg.StringWidth(clusters[start-1])
+		if used+clusterWidth > width {
+			break
+		}
+		used += clusterWidth
+		start--
+	}
+	return strings.Join(clusters[start:], "")
+}
 
 func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch message.String() {
@@ -111,9 +190,15 @@ func (model Model) selectGlobalStory() (tea.Model, tea.Cmd) {
 	return model, model.markCurrent(true)
 }
 
+func (model Model) globalContentWidth() int {
+	width := min(100, max(38, model.width-8))
+	return max(20, width-4)
+}
+
 func (model Model) globalVisible() int {
 	height := min(30, max(10, model.height-4))
-	return max(1, (height-8)/2)
+	scopeRows := len(wrap(globalSearchScope, model.globalContentWidth()))
+	return max(1, (height-8-scopeRows)/3)
 }
 
 func (model *Model) ensureGlobalVisible() {
@@ -129,16 +214,20 @@ func (model *Model) ensureGlobalVisible() {
 }
 
 func (model Model) globalSearchView() string {
+	query := strings.TrimSpace(model.globalInput.Value())
 	width := min(100, max(38, model.width-8))
 	height := min(30, max(10, model.height-4))
-	contentWidth := max(20, width-4)
+	contentWidth := model.globalContentWidth()
 	input := model.globalInput
 	input.Width = contentWidth - 2
 	lines := []string{
-		titleStyle.Render("GLOBAL SEARCH") + mutedStyle.Render(fmt.Sprintf("  %d of %d matches · loaded stories, all sources", len(model.globalItems), model.globalTotal)),
+		titleStyle.Render("GLOBAL SEARCH") + mutedStyle.Render(fmt.Sprintf("  %d of %d matches · all sources", len(model.globalItems), model.globalTotal)),
 		input.View(),
-		mutedStyle.Render(strings.Repeat(model.symbols.horizontal, contentWidth)),
 	}
+	for _, scopeLine := range wrap(globalSearchScope, contentWidth) {
+		lines = append(lines, mutedStyle.Render(scopeLine))
+	}
+	lines = append(lines, mutedStyle.Render(strings.Repeat(model.symbols.horizontal, contentWidth)))
 	if len(model.globalItems) == 0 {
 		lines = append(lines, "", mutedStyle.Render("No matching stories. Try fewer or different keywords."))
 	}
@@ -150,9 +239,10 @@ func (model Model) globalSearchView() string {
 		source := model.sourceByID(item.SourceID)
 		title := truncate(item.Title, contentWidth-2)
 		meta := truncate(source.Name+" / "+source.Channel+" · "+relativeTime(item.Published), contentWidth-2)
-		row := titleStyle.Render(title) + "\n" + mutedStyle.Render(meta)
+		excerpt := matchExcerpt(item, source, query, contentWidth-4)
+		row := titleStyle.Render(title) + "\n" + mutedStyle.Render(meta) + "\n" + mutedStyle.Render(excerpt)
 		if index == model.globalCursor {
-			row = selectedStyle.Width(contentWidth).Render(model.symbols.selected + " " + title + "\n  " + meta)
+			row = selectedStyle.Width(contentWidth).Render(model.symbols.selected + " " + title + "\n  " + meta + "\n  " + excerpt)
 		}
 		lines = append(lines, row)
 	}

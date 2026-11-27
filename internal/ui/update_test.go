@@ -22,7 +22,7 @@ func newTestModel(t *testing.T) Model {
 	if os.Getenv("RSSCLI_ASCII") != "1" {
 		t.Setenv("RSSCLI_ASCII", "0")
 	}
-	storage, err := store.NewAt(t.TempDir())
+	storage, err := store.NewAt(t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,19 +43,45 @@ func keyPress(t *testing.T, model Model, key tea.KeyMsg) Model {
 	return updated.(Model)
 }
 
+func persistedRead(t *testing.T, storage *store.Store) map[string]bool {
+	t.Helper()
+	read, err := storage.LoadRead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return read
+}
+
 func TestCursorMovementHasNoReadSideEffects(t *testing.T) {
 	model := newTestModel(t)
 	model = keyPress(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
-	if len(model.read) != 0 || len(model.store.LoadRead()) != 0 {
+	if len(model.read) != 0 || len(persistedRead(t, model.store)) != 0 {
 		t.Fatal("cursor movement persisted read state")
 	}
 	model = keyPress(t, model, tea.KeyMsg{Type: tea.KeyEnter})
-	if !model.read["two"] || len(model.store.LoadRead()) != 1 {
+	if !model.read["two"] || len(persistedRead(t, model.store)) != 1 {
 		t.Fatal("deliberate opening did not persist exactly one read story")
 	}
 	model = keyPress(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
-	if model.read["two"] || len(model.store.LoadRead()) != 0 {
+	if model.read["two"] || len(persistedRead(t, model.store)) != 0 {
 		t.Fatal("explicit unread toggle did not persist")
+	}
+}
+
+func TestStorageFailuresAreVisible(t *testing.T) {
+	model := newTestModel(t)
+	if err := os.WriteFile(model.store.ReadPath(), []byte(`{"broken":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	updated, _ := model.Update(model.loadLocal())
+	model = updated.(Model)
+	if !strings.Contains(model.status, "rsscli doctor") || !strings.Contains(model.status, model.store.ReadPath()) {
+		t.Fatalf("local corruption was not actionable: %q", model.status)
+	}
+	updated, _ = model.Update(storageMsg{err: errors.New("disk full")})
+	model = updated.(Model)
+	if !strings.Contains(model.status, "Cache save failed") || !strings.Contains(model.status, "disk full") {
+		t.Fatalf("save failure was hidden: %q", model.status)
 	}
 }
 
@@ -182,7 +208,7 @@ func TestHeadlineColumnsStayAlignedAcrossReadStateAndOldDates(t *testing.T) {
 }
 
 func TestRefreshPoolIsBounded(t *testing.T) {
-	storage, err := store.NewAt(t.TempDir())
+	storage, err := store.NewAt(t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

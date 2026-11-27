@@ -31,7 +31,7 @@ shasum -a 256 -c SHA256SUMS
 1. Start with `./rsscli`. Cached stories appear immediately when available; enabled feeds refresh concurrently.
 2. Move through headlines with `j`/`k` or the arrow keys. Moving the cursor does **not** mark stories read.
 3. Press Enter to read and deliberately mark a story read. In the article view, `j`/`k` scrolls; `h` or Esc returns to headlines.
-4. Press `/` to search loaded stories from every enabled source. Enter opens a result; Esc returns to the same result list and cursor.
+4. Press `/` to search headlines, summaries, authors, and source labels across loaded stories from every enabled source. Non-title matches include a labeled excerpt explaining the result. Enter opens a result; Esc returns to the same result list and cursor.
 5. Press `M` to request publisher text when feed text is insufficient. Extraction is explicit and may be unavailable for paywalled or bot-restricted sites. `o` always opens the original link in your browser.
 6. Press `e` to manage sources in the app, or `s` to jump to a source by name, topic, or region.
 
@@ -95,12 +95,18 @@ The source catalog is stored at the operating system’s user-config location:
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/rsscli/sources.json`
 - Windows: the Go `os.UserConfigDir` location, typically under `%AppData%/rsscli/sources.json`
 
-Feed content, read state, and downloaded publisher text are stored under the user cache directory in `rsscli/`:
+Feed content and downloaded publisher text are stored under the user cache directory in `rsscli/`:
 
 - macOS: `~/Library/Caches/rsscli/`
 - Linux: `${XDG_CACHE_HOME:-~/.cache}/rsscli/`
 
-If source JSON becomes invalid, repair it with `rsscli edit-sources` or open the path printed by `rsscli sources`. IDs must be unique, every source needs a name and at least one valid HTTP(S) URL, and at least one source must remain enabled. Configuration writes use a temporary file and atomic rename.
+Read state is durable and lives beside the source catalog as `read.json`, not in the disposable cache. On first use, an existing cache-level `read.json` is migrated automatically and then removed from the cache. Clearing the cache therefore does not clear read history.
+
+The active feed/article cache is limited to 64 MiB. When the limit is reached, the oldest downloaded articles are evicted first; old feed snapshots are evicted only when feed data alone exceeds the budget. Source configuration and read state are never evicted.
+
+All JSON writes use a unique temporary file, file and directory synchronization, and atomic rename. Writes through a store are serialized. If JSON is corrupt, rsscli returns a visible error, preserves the original, and creates a `.corrupt` backup when possible. Subsequent saves refuse to overwrite that original. Run `rsscli doctor` for exact file and backup paths. After quitting rsscli, repair the JSON in place or move the damaged file aside to reset only that data, then run `rsscli doctor` again.
+
+If source JSON is structurally valid but contains invalid settings, repair it with `rsscli edit-sources` or open the path printed by `rsscli sources`. IDs must be unique, every source needs a name and at least one valid HTTP(S) URL, and at least one source must remain enabled.
 
 A failed refresh retains the last successful in-memory or cached feed. The metadata rail reports the delivery route and freshness; stale feeds are marked with `!`.
 
@@ -118,7 +124,7 @@ Run local health checks without network access:
 rsscli doctor
 ```
 
-This validates the source catalog, checks cache writability, and reports cached story/article counts, per-feed age, and delivery route. `rsscli doctor --online` performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
+This validates the source catalog, feed/article caches, and durable read history independently; checks cache and state writability; reports cache usage and its limit; and shows per-feed age and delivery route. Invalid files produce actionable paths, backup locations, and recovery steps, and local health failures return a nonzero exit status. `rsscli doctor --online` additionally performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
 
 Terminal accessibility can be controlled with environment variables:
 

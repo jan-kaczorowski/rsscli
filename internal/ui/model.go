@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -94,7 +95,10 @@ type localMsg struct {
 	entries  map[string]store.Entry
 	read     map[string]bool
 	articles map[string]article.Article
+	err      error
 }
+
+type storageMsg struct{ err error }
 
 type fetchMsg struct {
 	result     feed.Result
@@ -150,7 +154,7 @@ func Run(version string, offline bool) error {
 	configureAccessibility()
 	storage, err := store.New()
 	if err != nil {
-		return fmt.Errorf("initialize cache: %w", err)
+		return fmt.Errorf("initialize local storage: %w", err)
 	}
 	sources, err := feed.LoadCatalog()
 	if err != nil {
@@ -174,7 +178,10 @@ func (model Model) Init() tea.Cmd {
 }
 
 func (model Model) loadLocal() tea.Msg {
-	return localMsg{entries: model.store.LoadFeeds(), read: model.store.LoadRead(), articles: model.store.LoadArticles()}
+	entries, feedErr := model.store.LoadFeeds()
+	read, readErr := model.store.LoadRead()
+	articles, articleErr := model.store.LoadArticles()
+	return localMsg{entries: entries, read: read, articles: articles, err: errors.Join(feedErr, readErr, articleErr)}
 }
 
 func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
@@ -220,8 +227,7 @@ func (model Model) progress() string {
 
 func (model Model) saveFeed(result feed.Result) tea.Cmd {
 	return func() tea.Msg {
-		_ = model.store.SaveFeed(result)
-		return nil
+		return storageMsg{err: model.store.SaveFeed(result)}
 	}
 }
 
@@ -234,8 +240,7 @@ func (model Model) fetchRemote(item feed.Item) tea.Cmd {
 
 func (model Model) saveRemote(id string, full article.Article) tea.Cmd {
 	return func() tea.Msg {
-		_ = model.store.SaveArticle(id, full)
-		return nil
+		return storageMsg{err: model.store.SaveArticle(id, full)}
 	}
 }
 
@@ -293,8 +298,8 @@ func (model *Model) rebuildItems(keepSelection bool) {
 }
 
 func matches(item feed.Item, source feed.Source, query string) bool {
-	haystack := strings.ToLower(strings.Join([]string{item.Title, item.Summary, item.Author, source.Name, source.Channel}, " "))
-	for _, word := range strings.Fields(strings.ToLower(query)) {
+	haystack := normalizeSearch(strings.Join([]string{item.Title, item.Summary, item.Author, source.Name, source.Channel}, " "))
+	for _, word := range strings.Fields(normalizeSearch(query)) {
 		if !strings.Contains(haystack, word) {
 			return false
 		}

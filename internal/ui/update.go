@@ -37,10 +37,17 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if model.globalActive {
 			model.filterGlobal()
 		}
-		if model.offline {
+		if message.err != nil {
+			model.status = "Local data needs repair · run rsscli doctor · " + message.err.Error()
+		} else if model.offline {
 			model.status = "Offline mode · cached stories and publisher text only"
 		} else {
 			model.status = "Cached stories ready; live feeds are refreshing."
+		}
+		return model, nil
+	case storageMsg:
+		if message.err != nil {
+			model.status = "Cache save failed · run rsscli doctor · " + message.err.Error()
 		}
 		return model, nil
 	case fetchBatchMsg:

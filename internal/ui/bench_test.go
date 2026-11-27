@@ -13,7 +13,7 @@ import (
 
 func benchmarkWireModel(b *testing.B) Model {
 	b.Helper()
-	storage, err := store.NewAt(b.TempDir())
+	storage, err := store.NewAt(b.TempDir(), b.TempDir())
 	if err != nil {
 		b.Fatal(err)
 	}

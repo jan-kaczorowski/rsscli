@@ -1,12 +1,13 @@
 package feed
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"rsscli/internal/jsonfile"
 )
 
 type sourceConfig struct {
@@ -44,7 +45,12 @@ func LoadAllSources() ([]Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	return loadSourcesAt(path)
+}
+
+func loadSourcesAt(path string) ([]Source, error) {
+	var config sourceConfig
+	err := jsonfile.Read(path, &config)
 	if os.IsNotExist(err) {
 		sources := BuiltinCatalog()
 		if err := writeSourceConfig(path, sources); err != nil {
@@ -55,9 +61,8 @@ func LoadAllSources() ([]Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	var config sourceConfig
-	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	if config.Sources == nil {
+		return nil, jsonfile.BackupCorrupt(path, fmt.Errorf("missing sources array"))
 	}
 	if err := validateSources(config.Sources); err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", path, err)
@@ -93,20 +98,7 @@ func writeSourceConfig(path string, sources []Source) error {
 		Readme:  "Press e in rsscli to manage sources in the app, or E to edit this JSON directly. IDs must be unique; URLs are tried in order.",
 		Sources: sources,
 	}
-	data, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(temporary)
-		return err
-	}
-	return nil
+	return jsonfile.WriteIndented(path, config)
 }
 
 func validateSources(sources []Source) error {

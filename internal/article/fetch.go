@@ -21,6 +21,7 @@ type Article struct {
 	SiteName string        `json:"site_name"`
 	URL      string        `json:"url"`
 	Text     string        `json:"text"`
+	CachedAt time.Time     `json:"cached_at,omitempty"`
 	Duration time.Duration `json:"-"`
 	Outcome  string        `json:"-"`
 }

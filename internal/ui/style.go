@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/lucasb-eyer/go-colorful"
 	"github.com/muesli/termenv"
 )
 
@@ -48,6 +49,34 @@ func newSymbolSet(ascii bool) symbolSet {
 		return symbolSet{selected: ">", unread: "*", read: ".", ok: "+", off: "x", left: "<", right: ">", vertical: "|", horizontal: "-"}
 	}
 	return symbolSet{selected: "›", unread: "●", read: "·", ok: "✓", off: "×", left: "‹", right: "›", vertical: "│", horizontal: "─"}
+}
+
+func selectedSourceStyle(id string, background, fallback lipgloss.Color) lipgloss.Style {
+	foreground, ok := sourceAccent(id).GetForeground().(lipgloss.Color)
+	if !ok || colorContrast(string(foreground), string(background)) < 4.5 {
+		foreground = fallback
+	}
+	return lipgloss.NewStyle().Foreground(foreground).Background(background).Bold(true)
+}
+
+func colorContrast(first, second string) float64 {
+	firstColor, err := colorful.Hex(first)
+	if err != nil {
+		return 1
+	}
+	secondColor, err := colorful.Hex(second)
+	if err != nil {
+		return 1
+	}
+	luminance := func(color colorful.Color) float64 {
+		r, g, b := color.LinearRgb()
+		return 0.2126*r + 0.7152*g + 0.0722*b
+	}
+	firstLuminance, secondLuminance := luminance(firstColor), luminance(secondColor)
+	if firstLuminance < secondLuminance {
+		firstLuminance, secondLuminance = secondLuminance, firstLuminance
+	}
+	return (firstLuminance + 0.05) / (secondLuminance + 0.05)
 }
 
 func configureAccessibility() {

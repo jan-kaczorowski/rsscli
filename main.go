@@ -72,7 +72,7 @@ USAGE
   rsscli feeds              List enabled feeds and their IDs
   rsscli sources            Print the editable source configuration path
   rsscli edit-sources       Edit sources in $EDITOR
-  rsscli doctor             Check local configuration and cache health
+  rsscli doctor             Check sources, durable read state, and cache health
   rsscli doctor --online    Run bounded live feed diagnostics
   rsscli read FEED          Fetch and list current articles
   rsscli read FEED N        Read article N without opening the TUI
@@ -168,7 +168,11 @@ func read(id string, articleArg []string) error {
 		if err != nil {
 			return err
 		}
-		entry, ok := storage.LoadFeeds()[id]
+		entries, loadErr := storage.LoadFeeds()
+		if loadErr != nil {
+			return fmt.Errorf("load cached stories: %w; run rsscli doctor for recovery", loadErr)
+		}
+		entry, ok := entries[id]
 		if !ok || len(entry.Items) == 0 {
 			return fmt.Errorf("no cached stories for %s; run without --offline first", id)
 		}
@@ -192,7 +196,11 @@ func read(id string, articleArg []string) error {
 		}
 		if full {
 			if offline {
-				extracted, ok := storage.LoadArticles()[item.ID]
+				articles, loadErr := storage.LoadArticles()
+				if loadErr != nil {
+					return fmt.Errorf("load cached publisher text: %w; run rsscli doctor for recovery", loadErr)
+				}
+				extracted, ok := articles[item.ID]
 				if !ok {
 					return fmt.Errorf("publisher text for this story is not cached")
 				}
