@@ -4,6 +4,9 @@
 
 The interface uses a dense headline wire, source tabs, global search, a split article/metadata reader, Tokyo Night colors, and responsive layouts for narrow terminals. Stories and downloaded publisher text are cached locally for offline reading.
 
+<img width="1704" height="1257" alt="Screenshot 2026-11-27 at 19 03 01" src="https://github.com/user-attachments/assets/5e8a9c8d-3cfa-4e68-b10e-1c96dec2c5c6" />
+
+
 ## Install
 
 ### From a source checkout
