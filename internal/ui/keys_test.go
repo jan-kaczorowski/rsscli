@@ -61,6 +61,10 @@ func TestCompactHelpAndFootersFitTargetLayouts(t *testing.T) {
 		}
 	}
 	model := newTestModel(t)
+	model.width, model.height = 120, 36
+	if view := ansi.Strip(model.helpView()); lipgloss.Height(view) > 36 {
+		t.Fatalf("help overflowed 120x36: %d lines", lipgloss.Height(view))
+	}
 	model.width, model.height = 60, 20
 	view := ansi.Strip(model.helpView())
 	if lipgloss.Height(view) > 20 {

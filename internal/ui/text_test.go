@@ -45,6 +45,22 @@ func TestSelectedSourceUsesContrastSafeColor(t *testing.T) {
 	}
 }
 
+func TestSelectedUnreadPinnedAndBookmarkedStatesStayDistinct(t *testing.T) {
+	model := newTestModel(t)
+	model.width = 100
+	model.toggleComparison(model.items[0])
+	model.toggleBookmark(model.items[0])
+	model.read["two"] = true
+	view := ansi.Strip(model.storiesView())
+	if !strings.Contains(view, "›●") || !strings.Contains(view, "◆ ★ First story") {
+		t.Fatalf("selected/unread/pinned/bookmarked cues were lost:\n%s", view)
+	}
+	lines := strings.Split(view, "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[2], "·") {
+		t.Fatalf("read state was not distinct: %q", lines)
+	}
+}
+
 func TestReducedMotionUsesStaticProgressMarker(t *testing.T) {
 	t.Setenv("RSSCLI_NO_MOTION", "1")
 	model := newTestModel(t)

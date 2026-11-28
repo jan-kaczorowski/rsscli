@@ -567,6 +567,11 @@ Source notes are available with i.`
 	content := logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" +
 		lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", 5), mutedStyle.Render(right)) +
 		"\n\n" + accentStyle.Render("Press ?, Esc, or q to return.")
+	if lipgloss.Height(content)+2 > model.height {
+		content = logoStyle.Render(" RSSCLI / FIELD GUIDE ") + "\n\n" + compactHelp(max(20, model.width-4)) +
+			"\n" + accentStyle.Render("Press ?, Esc, or q to return.")
+		return baseStyle.Width(model.width).Height(model.height).Padding(0, 1).Render(content)
+	}
 	return baseStyle.Width(model.width).Height(model.height).Padding(1, 2).Render(content)
 }
 

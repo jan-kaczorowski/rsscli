@@ -31,7 +31,7 @@ shasum -a 256 -c SHA256SUMS
 1. Start with `./rsscli`. Cached stories appear immediately when available; enabled feeds refresh concurrently.
 2. Move through headlines with `j`/`k` or the arrow keys. Moving the cursor does **not** mark stories read.
 3. Press Enter to read and deliberately mark a story read. In the article view, `j`/`k` scrolls; `h` or Esc returns to headlines.
-4. Press `/` to search headlines, summaries, authors, and source labels across loaded stories from every enabled source. Non-title matches include a labeled excerpt explaining the result. Enter opens a result; Esc returns to the same result list and cursor.
+4. Press `/` to search headlines, summaries, authors, and source labels across loaded stories from every enabled source. Non-title matches include a labeled excerpt explaining the result, with restrained match highlighting in titles and excerpts. Enter opens a result; Esc returns to the same result list and cursor.
 5. Press `p` on two or three stories to pin them, then `c` to compare coverage. Inside global search, use `Ctrl-t` and `Ctrl-o` instead so text entry remains unchanged. Wide terminals show two stories side by side; narrow terminals show one at a time. Esc returns to the same search. Press `M` to request publisher text when feed text is insufficient. Extraction is explicit and may be unavailable for paywalled or bot-restricted sites. `o` always opens the original link in your browser.
 6. Press `e` to manage sources in the app, or `s` to jump to a source by name, topic, or region.
 
@@ -169,7 +169,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.6.0
+./scripts/release.sh 0.7.0
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -177,8 +177,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.6.0 -m "rsscli v0.6.0"
-git push origin v0.6.0
+git tag -a v0.7.0 -m "rsscli v0.7.0"
+git push origin v0.7.0
 ```
 
 ## Development

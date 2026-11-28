@@ -72,6 +72,23 @@ func TestGlobalSearchTextEntryAcceptsShortcutLetters(t *testing.T) {
 	}
 }
 
+func TestMatchHighlightingPreservesUnicodeAndMergesOverlaps(t *testing.T) {
+	text := "Cafe\u0301 and café CAFÉ"
+	ranges, normalized := matchRanges(text, "café cafe")
+	if normalized != "Café and café CAFÉ" || len(ranges) != 3 {
+		t.Fatalf("unexpected Unicode match ranges: %#v for %q", ranges, normalized)
+	}
+	for _, style := range []struct {
+		base      lipgloss.Style
+		highlight lipgloss.Style
+	}{{titleStyle, matchStyle}, {selectedStyle, selectedMatchStyle}} {
+		rendered := highlightMatches(normalized, "café", style.base, style.highlight)
+		if ansi.Strip(rendered) != normalized {
+			t.Fatalf("highlighting changed text: %q", ansi.Strip(rendered))
+		}
+	}
+}
+
 func TestGlobalSearchShowsScopeAndExcerptWithinNarrowLayout(t *testing.T) {
 	model := newTestModel(t)
 	model.results["bbc"].Items[0].Summary = "A unique keyword appears here"

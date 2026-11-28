@@ -87,6 +87,19 @@ func TestComparisonWideAndNarrowLayouts(t *testing.T) {
 	}
 }
 
+func TestComparisonUsesSideBySideOnlyWhenWidthSupportsIt(t *testing.T) {
+	model := newTestModel(t)
+	model.compareItems = append(model.compareItems, model.items[0], model.items[1])
+	model.width, model.height = 109, 30
+	if view := ansi.Strip(model.comparisonView()); strings.Contains(view, "Second story") {
+		t.Fatal("109-column comparison crowded in a second story")
+	}
+	model.width = 110
+	if view := ansi.Strip(model.comparisonView()); !strings.Contains(view, "Second story") {
+		t.Fatal("110-column comparison did not use the supported side-by-side layout")
+	}
+}
+
 func TestComparisonScrollsWithoutChangingReadOrFetchState(t *testing.T) {
 	model := newTestModel(t)
 	first, second := model.items[0], model.items[1]

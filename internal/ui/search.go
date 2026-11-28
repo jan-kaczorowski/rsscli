@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -105,6 +106,60 @@ func (model *Model) recordSearch(query string) {
 		model.searchHistory = model.searchHistory[:5]
 	}
 	model.searchHistoryCursor = -1
+}
+
+type matchRange struct {
+	start int
+	end   int
+}
+
+func matchRanges(text, query string) ([]matchRange, string) {
+	text = norm.NFC.String(text)
+	lower := []rune(strings.ToLower(text))
+	ranges := []matchRange{}
+	for _, term := range strings.Fields(normalizeSearch(query)) {
+		needle := []rune(term)
+		if len(needle) == 0 {
+			continue
+		}
+		for start := 0; start+len(needle) <= len(lower); start++ {
+			if string(lower[start:start+len(needle)]) != string(needle) {
+				continue
+			}
+			ranges = append(ranges, matchRange{start: start, end: start + len(needle)})
+			start += len(needle) - 1
+		}
+	}
+	sort.Slice(ranges, func(first, second int) bool { return ranges[first].start < ranges[second].start })
+	merged := ranges[:0]
+	for _, current := range ranges {
+		if len(merged) > 0 && current.start <= merged[len(merged)-1].end {
+			merged[len(merged)-1].end = max(merged[len(merged)-1].end, current.end)
+			continue
+		}
+		merged = append(merged, current)
+	}
+	return merged, text
+}
+
+func highlightMatches(text, query string, base, highlight lipgloss.Style) string {
+	ranges, normalized := matchRanges(text, query)
+	if len(ranges) == 0 {
+		return base.Render(normalized)
+	}
+	if background := base.GetBackground(); background != nil {
+		highlight = highlight.Background(background)
+	}
+	runes := []rune(normalized)
+	var output strings.Builder
+	position := 0
+	for _, match := range ranges {
+		output.WriteString(base.Render(string(runes[position:match.start])))
+		output.WriteString(highlight.Render(string(runes[match.start:match.end])))
+		position = match.end
+	}
+	output.WriteString(base.Render(string(runes[position:])))
+	return output.String()
 }
 
 func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -282,9 +337,11 @@ func (model Model) globalSearchView() string {
 		title := truncate(titleText, contentWidth-2)
 		meta := truncate(source.Name+" / "+source.Channel+" · "+relativeTime(item.Published), contentWidth-2)
 		excerpt := matchExcerpt(item, source, query, contentWidth-4)
-		row := titleStyle.Render(title) + "\n" + mutedStyle.Render(meta) + "\n" + mutedStyle.Render(excerpt)
+		row := highlightMatches(title, query, titleStyle, matchStyle) + "\n" + mutedStyle.Render(meta) + "\n" + highlightMatches(excerpt, query, mutedStyle, matchStyle)
 		if index == model.globalCursor {
-			row = selectedStyle.Width(contentWidth).Render(model.symbols.selected + " " + title + "\n  " + meta + "\n  " + excerpt)
+			selectedTitle := highlightMatches(model.symbols.selected+" "+title, query, selectedStyle, selectedMatchStyle)
+			selectedExcerpt := highlightMatches("  "+excerpt, query, selectedStyle, selectedMatchStyle)
+			row = selectedStyle.Width(contentWidth).Render(selectedTitle + "\n" + selectedStyle.Render("  "+meta) + "\n" + selectedExcerpt)
 		}
 		lines = append(lines, row)
 	}
