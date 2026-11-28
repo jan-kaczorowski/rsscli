@@ -77,6 +77,7 @@ var keyboardDefinitions = []keyDefinition{
 		keys: "v", helpKeys: "v", description: "Open saved views", compactAction: "views", group: actionHelp,
 		footerActions: map[int]string{sourcesPane: "views", articlesPane: "views", readerPane: "views"}, footerWide: true, footerNarrow: true,
 	},
+	{keys: "Ctrl-r", helpKeys: "ctrl-r", description: "Cycle recent global searches", compactAction: "recent search", group: actionHelp},
 	{keys: "Ctrl-s", helpKeys: "ctrl-s", description: "Save current source / filter as a view", compactAction: "save view", group: actionHelp},
 	{keys: "Ctrl-d", helpKeys: "ctrl-d", description: "Delete selected custom view", compactAction: "delete view", group: actionHelp},
 	{
@@ -86,6 +87,10 @@ var keyboardDefinitions = []keyDefinition{
 	{
 		keys: "c", helpKeys: "c / ctrl-o", description: "Compare pinned stories (ctrl-o in search)", compactAction: "compare", group: actionHelp,
 		footerActions: map[int]string{articlesPane: "compare", readerPane: "compare"}, footerWide: true,
+	},
+	{
+		keys: "y", helpKeys: "y", description: "Copy original URL", compactAction: "copy URL", group: actionHelp,
+		footerActions: map[int]string{articlesPane: "copy URL", readerPane: "copy URL"}, footerWide: true,
 	},
 	{
 		keys: "o", helpKeys: "o", description: "Open original article", compactAction: "original", group: actionHelp,
@@ -114,6 +119,9 @@ func renderKeyHint(keys, action string) string {
 
 func (model Model) footerHints() string {
 	available := max(0, model.width-22)
+	if model.focus == readerPane {
+		available = max(0, available-max(0, lipgloss.Width(model.footerPosition())-5))
+	}
 	narrow := model.width < 100
 	help := ""
 	for _, definition := range keyboardDefinitions {

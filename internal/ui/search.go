@@ -89,6 +89,24 @@ func tailWidth(text string, width int) string {
 	return strings.Join(clusters[start:], "")
 }
 
+func (model *Model) recordSearch(query string) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return
+	}
+	for index, previous := range model.searchHistory {
+		if previous == query {
+			model.searchHistory = append(model.searchHistory[:index], model.searchHistory[index+1:]...)
+			break
+		}
+	}
+	model.searchHistory = append([]string{query}, model.searchHistory...)
+	if len(model.searchHistory) > 5 {
+		model.searchHistory = model.searchHistory[:5]
+	}
+	model.searchHistoryCursor = -1
+}
+
 func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch message.String() {
 	case "ctrl+t":
@@ -104,6 +122,14 @@ func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, nil
 	case "enter":
 		return model.selectGlobalStory()
+	case "ctrl+r":
+		if len(model.searchHistory) > 0 {
+			model.searchHistoryCursor = (model.searchHistoryCursor + 1) % len(model.searchHistory)
+			model.globalInput.SetValue(model.searchHistory[model.searchHistoryCursor])
+			model.globalInput.CursorEnd()
+			model.filterGlobal()
+		}
+		return model, nil
 	case "up", "ctrl+p", "ctrl+k":
 		model.globalCursor = max(0, model.globalCursor-1)
 		model.ensureGlobalVisible()
@@ -171,6 +197,7 @@ func (model Model) selectGlobalStory() (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	item := model.globalItems[model.globalCursor]
+	model.recordSearch(model.globalInput.Value())
 	model.globalActive = false
 	model.returnToGlobal = true
 	model.globalInput.Blur()

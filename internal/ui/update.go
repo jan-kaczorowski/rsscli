@@ -110,6 +110,13 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return model, command
 		}
 		return model, nil
+	case copyMsg:
+		if message.err != nil {
+			model.status = "Could not copy URL: " + message.err.Error()
+		} else {
+			model.status = "Copied original URL; read state unchanged."
+		}
+		return model, nil
 	case openMsg:
 		if message.err != nil {
 			model.status = "Could not open browser: " + message.err.Error()
@@ -262,6 +269,11 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "/" {
 		model.globalActive = true
+		model.globalInput.Placeholder = "Search every source, title, summary, and author…"
+		if len(model.searchHistory) > 0 {
+			model.globalInput.Placeholder = "Recent: " + strings.Join(model.searchHistory, " · ") + " (ctrl-r cycles)"
+		}
+		model.searchHistoryCursor = -1
 		model.globalInput.CursorEnd()
 		model.filterGlobal()
 		return model, model.globalInput.Focus()
@@ -334,6 +346,16 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		model.status = "Refreshing…"
 		return model, tea.Batch(model.fetchCommands(index)...)
+	}
+	if message.String() == "y" {
+		if item, ok := model.currentItem(); ok {
+			command := model.copyOriginal(item)
+			if command == nil {
+				model.status = "This story has no article link."
+			}
+			return model, command
+		}
+		return model, nil
 	}
 	if message.String() == "o" {
 		if item, ok := model.currentItem(); ok && item.Link != "" {

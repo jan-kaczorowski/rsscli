@@ -57,6 +57,7 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | `a` | Show all sources |
 | `r` | Refresh the selected feed, or all feeds from All |
 | `o` | Open the original article; mark read after successful handoff |
+| `y` | Copy the original URL without changing read state |
 | `p` | Pin/unpin up to three stories for comparison |
 | `c` | Compare pinned stories; `h`/`l` switches and `j`/`k` scrolls |
 | `M` | Download publisher text |
@@ -73,6 +74,12 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 ### Command palette and status
 
 Press `:` to search actions by name, description, or shortcut. The palette also offers offline/online transitions and the local/live diagnostic commands. Status messages occupy a separate line, so footer shortcuts remain visible during refreshes and errors. Offline mode is always indicated in the masthead.
+
+### Reading and interoperability
+
+The reader shows estimated reading time and live scroll progress. `y` copies the original URL without marking the story read. Global search retains five recent queries for the session; `Ctrl-r` cycles them, and queries are not written to disk.
+
+Use `rsscli read FEED N --markdown` to export a story as Markdown through standard output, optionally with `--full` and `--offline`. `rsscli opml export` writes enabled subscriptions as OPML. `rsscli opml import FILE` adds only previously unknown feed URLs, preserves existing sources, and generates collision-free IDs; use `--dry-run` to preview without writing.
 
 ### Saved views and reading list
 
@@ -162,7 +169,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.5.0
+./scripts/release.sh 0.6.0
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -170,8 +177,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.5.0 -m "rsscli v0.5.0"
-git push origin v0.5.0
+git tag -a v0.6.0 -m "rsscli v0.6.0"
+git push origin v0.6.0
 ```
 
 ## Development

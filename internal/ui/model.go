@@ -64,6 +64,8 @@ type Model struct {
 	globalTotal          int
 	globalCursor         int
 	globalOffset         int
+	searchHistory        []string
+	searchHistoryCursor  int
 	returnToGlobal       bool
 	compareItems         []feed.Item
 	compareActive        bool

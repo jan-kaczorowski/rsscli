@@ -353,6 +353,9 @@ func (model Model) metadataView(width, height int) string {
 	} else {
 		lines = append(lines, mutedStyle.Render("Headline only"))
 	}
+	if words := model.readingWordCount(item); words > 0 {
+		lines = append(lines, "", mutedStyle.Render("READING"), mutedStyle.Render(fmt.Sprintf("%d words · %d min", words, estimatedMinutes(words))))
+	}
 	lines = append(lines, "", "", accentStyle.Render("o")+mutedStyle.Render("  open original"))
 	if _, cached := model.remote[item.ID]; cached {
 		action := "  show publisher text"
@@ -391,6 +394,21 @@ func deliveryRoute(rawURL string) string {
 	}
 }
 
+func estimatedMinutes(words int) int {
+	return max(1, (words+199)/200)
+}
+
+func (model Model) readingWordCount(item feed.Item) int {
+	body := item.Content
+	if body == "" {
+		body = item.Summary
+	}
+	if full, cached := model.remote[item.ID]; cached && !model.showSummary {
+		body = full.Text
+	}
+	return len(strings.Fields(body))
+}
+
 func (model Model) articleText(item feed.Item) string {
 	width := max(20, model.reader.Width-2)
 	source := model.sourceByID(item.SourceID)
@@ -408,6 +426,9 @@ func (model Model) articleText(item feed.Item) string {
 		}
 		if author != "" {
 			published += " · " + author
+		}
+		if words := model.readingWordCount(item); words > 0 {
+			published += fmt.Sprintf(" · %d min", estimatedMinutes(words))
 		}
 		lines = append(lines, mutedStyle.Render(joinLines(wrap(published, width))))
 	}
@@ -465,6 +486,16 @@ func (model Model) statusView() string {
 	return style.Render(" "+truncate(model.status, max(8, model.width-2))) + "\n"
 }
 
+func (model Model) footerPosition() string {
+	if len(model.items) == 0 {
+		return fmt.Sprintf("0 / %d", len(model.items))
+	}
+	if model.focus == readerPane {
+		return fmt.Sprintf("%d%%", int(model.reader.ScrollPercent()*100))
+	}
+	return fmt.Sprintf("%d / %d", model.articleCursor+1, len(model.items))
+}
+
 func (model Model) footerView() string {
 	mode := "HEADLINES"
 	if model.focus == readerPane {
@@ -473,10 +504,7 @@ func (model Model) footerView() string {
 		mode = "SOURCES"
 	}
 	left := modeStyle.Render(" " + mode + " ")
-	position := fmt.Sprintf("%d / %d", 0, len(model.items))
-	if len(model.items) > 0 {
-		position = fmt.Sprintf("%d / %d", model.articleCursor+1, len(model.items))
-	}
+	position := model.footerPosition()
 	center := model.footerHints()
 	gap := max(1, model.width-lipgloss.Width(left)-lipgloss.Width(center)-lipgloss.Width(position)-4)
 	return left + "  " + center + strings.Repeat(" ", gap) + mutedStyle.Render(position)
