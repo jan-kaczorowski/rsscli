@@ -9,6 +9,16 @@ The interface uses a dense headline wire, source tabs, global search, a split ar
 
 ## Install
 
+### Homebrew
+
+```sh
+brew tap jan-kaczorowski/rsscli
+brew trust --formula jan-kaczorowski/rsscli/rsscli # Required on Homebrew 6+
+brew install rsscli
+```
+
+Homebrew 6+ requires explicit trust before loading third-party formula code. This formula-scoped trust does not trust other formulae or commands from the tap. The formula builds the tagged Go source; Go is only a build dependency.
+
 ### From a source checkout
 
 Go 1.24.3 or newer is required.
