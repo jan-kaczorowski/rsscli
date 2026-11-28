@@ -15,7 +15,7 @@ import (
 	"rsscli/internal/ui"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -40,6 +40,15 @@ func run(args []string) error {
 		return nil
 	case "feeds":
 		return printFeeds()
+	case "bookmarks":
+		if len(args) > 2 || len(args) == 2 && args[1] != "--markdown" && args[1] != "--urls" {
+			return fmt.Errorf("usage: rsscli bookmarks [--markdown|--urls]")
+		}
+		format := ""
+		if len(args) == 2 {
+			format = args[1]
+		}
+		return printBookmarks(format)
 	case "sources":
 		path, err := feed.ConfigPath()
 		if err == nil {
@@ -70,6 +79,10 @@ USAGE
   rsscli                    Open the interactive reader
   rsscli --offline          Open using only cached stories and articles
   rsscli feeds              List enabled feeds and their IDs
+  rsscli bookmarks          List the durable reading list
+  rsscli bookmarks --markdown
+                            Export the reading list as Markdown
+  rsscli bookmarks --urls   Print only bookmarked article URLs
   rsscli sources            Print the editable source configuration path
   rsscli edit-sources       Edit sources in $EDITOR
   rsscli doctor             Check sources, durable read state, and cache health
@@ -96,6 +109,8 @@ INTERACTIVE KEYS
   E                         Edit source JSON in $EDITOR
   r                         Refresh the selected feed (or all feeds)
   v                         Open saved views
+  b                         Bookmark or remove a story from the reading list
+  B                         Open the reading list
   p                         Pin or unpin a story for comparison
   c                         Compare up to three pinned stories
   o                         Open the original article in your browser
@@ -125,6 +140,36 @@ func printFeeds() error {
 		fmt.Fprintf(writer, "%s\t%s — %s\t%s\t%s\n", source.ID, source.Name, source.Channel, source.Region, source.Delivery)
 	}
 	return writer.Flush()
+}
+
+func printBookmarks(format string) error {
+	storage, err := store.New()
+	if err != nil {
+		return err
+	}
+	bookmarks, err := storage.LoadBookmarks()
+	if err != nil {
+		return fmt.Errorf("load reading list: %w; run rsscli doctor for recovery", err)
+	}
+	for index, bookmark := range bookmarks {
+		item, source := bookmark.Item, bookmark.Source
+		switch format {
+		case "--urls":
+			if item.Link != "" {
+				fmt.Println(item.Link)
+			}
+		case "--markdown":
+			title := strings.NewReplacer("[", "\\[", "]", "\\]").Replace(item.Title)
+			if item.Link == "" {
+				fmt.Printf("- %s — %s\n", title, source.Name)
+			} else {
+				fmt.Printf("- [%s](%s) — %s\n", title, item.Link, source.Name)
+			}
+		default:
+			fmt.Printf("%3d  %s — %s\n     %s\n", index+1, source.Name, item.Title, item.Link)
+		}
+	}
+	return nil
 }
 
 func editSources() error {

@@ -48,6 +48,7 @@ func runDoctor(online bool) error {
 	read, readErr := storage.LoadRead()
 	articles, articleErr := storage.LoadArticles()
 	views, viewErr := storage.LoadViews()
+	bookmarks, bookmarkErr := storage.LoadBookmarks()
 	usage, usageErr := storage.CacheUsage()
 	stories := 0
 	for _, entry := range entries {
@@ -57,13 +58,14 @@ func runDoctor(online bool) error {
 	printStorageHealth("Article cache:", len(articles), "downloaded articles", articleErr)
 	printStorageHealth("Read history:", len(read), "stories marked read", readErr)
 	printStorageHealth("Saved views:", len(views), "custom views", viewErr)
+	printStorageHealth("Reading list:", len(bookmarks), "bookmarked stories", bookmarkErr)
 	if usageErr != nil {
 		fmt.Printf("Cache usage:   failed: %v\n", usageErr)
 	} else {
 		fmt.Printf("Cache usage:   %s / %s\n", diagnosticBytes(usage), diagnosticBytes(storage.CacheLimit()))
 	}
 	fmt.Printf("Cached data:   %d feeds · %d stories · %d downloaded articles\n\n", len(entries), stories, len(articles))
-	localErr := errors.Join(configErr, cacheWriteErr, stateWriteErr, feedErr, readErr, articleErr, viewErr, usageErr)
+	localErr := errors.Join(configErr, cacheWriteErr, stateWriteErr, feedErr, readErr, articleErr, viewErr, bookmarkErr, usageErr)
 	if localErr != nil {
 		printRecoveryGuidance()
 	}

@@ -235,6 +235,9 @@ func (model Model) storiesView() string {
 		age := mutedStyle.Render(fmt.Sprintf("%6s", compactTime(item)))
 		sourceLabel := sourceAccent(source.ID).Render(pad(source.Name, sourceWidth))
 		titleText := item.Title
+		if model.isBookmarked(item.ID) {
+			titleText = model.symbols.bookmarked + " " + titleText
+		}
 		if model.isPinned(item.ID) {
 			titleText = model.symbols.pinned + " " + titleText
 		}

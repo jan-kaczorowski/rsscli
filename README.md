@@ -50,6 +50,8 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | `/` | Global search across loaded stories |
 | `s` | Quick source jump |
 | `v` | Open built-in and custom saved views |
+| `b` | Bookmark/remove a story from the reading list |
+| `B` | Open the durable reading list |
 | `f` | Filter the current headline view |
 | `a` | Show all sources |
 | `r` | Refresh the selected feed, or all feeds from All |
@@ -67,9 +69,11 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | `?` | Help |
 | `q` | Quit |
 
-### Saved views
+### Saved views and reading list
 
-Press `v` for All, Unread, Today, China & Southeast Asia, or Business & Economics. In the selector, `Ctrl-s` names and saves the source/filter combination that was active before opening it. Custom views persist in `views.json` beside `read.json`; `Ctrl-d` deletes the selected custom view. Ordinary source switching returns to All.
+Press `v` for All, Unread, Reading list, Today, China & Southeast Asia, or Business & Economics. In the selector, `Ctrl-s` names and saves the source/filter combination that was active before opening it. Custom views persist in `views.json` beside `read.json`; `Ctrl-d` deletes the selected custom view. Ordinary source switching returns to All.
+
+Press `b` to bookmark a story and `B` to open the reading list. Each bookmark stores its story and source metadata in `bookmarks.json` beside `read.json`, so it survives feed rollover, source removal, and cache eviction. Export it without network access using `rsscli bookmarks`, `rsscli bookmarks --markdown`, or `rsscli bookmarks --urls`.
 
 ### Source manager
 
@@ -109,7 +113,7 @@ Feed content and downloaded publisher text are stored under the user cache direc
 
 Read state is durable and lives beside the source catalog as `read.json`, not in the disposable cache. On first use, an existing cache-level `read.json` is migrated automatically and then removed from the cache. Clearing the cache therefore does not clear read history.
 
-The active feed/article cache is limited to 64 MiB. When the limit is reached, the oldest downloaded articles are evicted first; old feed snapshots are evicted only when feed data alone exceeds the budget. Source configuration and read state are never evicted.
+The active feed/article cache is limited to 64 MiB. When the limit is reached, the oldest downloaded articles are evicted first; old feed snapshots are evicted only when feed data alone exceeds the budget. Source configuration, read state, saved views, and bookmarks are never evicted.
 
 All JSON writes use a unique temporary file, file and directory synchronization, and atomic rename. Writes through a store are serialized. If JSON is corrupt, rsscli returns a visible error, preserves the original, and creates a `.corrupt` backup when possible. Subsequent saves refuse to overwrite that original. Run `rsscli doctor` for exact file and backup paths. After quitting rsscli, repair the JSON in place or move the damaged file aside to reset only that data, then run `rsscli doctor` again.
 
@@ -131,7 +135,7 @@ Run local health checks without network access:
 rsscli doctor
 ```
 
-This validates the source catalog, feed/article caches, durable read history, and saved views independently; checks cache and state writability; reports cache usage and its limit; and shows per-feed age and delivery route. Invalid files produce actionable paths, backup locations, and recovery steps, and local health failures return a nonzero exit status. `rsscli doctor --online` additionally performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
+This validates the source catalog, feed/article caches, durable read history, saved views, and the reading list independently; checks cache and state writability; reports cache usage and its limit; and shows per-feed age and delivery route. Invalid files produce actionable paths, backup locations, and recovery steps, and local health failures return a nonzero exit status. `rsscli doctor --online` additionally performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
 
 Terminal accessibility can be controlled with environment variables:
 
@@ -153,7 +157,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.3.0
+./scripts/release.sh 0.4.0
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -161,8 +165,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.3.0 -m "rsscli v0.3.0"
-git push origin v0.3.0
+git tag -a v0.4.0 -m "rsscli v0.4.0"
+git push origin v0.4.0
 ```
 
 ## Development

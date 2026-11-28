@@ -62,6 +62,14 @@ var keyboardDefinitions = []keyDefinition{
 	{keys: "a", helpKeys: "a", description: "All sources", compactAction: "all", group: actionHelp},
 	{keys: "r", helpKeys: "r", description: "Refresh selected / all", compactAction: "refresh", group: actionHelp},
 	{
+		keys: "b", helpKeys: "b", description: "Bookmark / remove from reading list", compactAction: "bookmark", group: actionHelp,
+		footerActions: map[int]string{articlesPane: "bookmark", readerPane: "bookmark"}, footerWide: true,
+	},
+	{
+		keys: "B", helpKeys: "B", description: "Open durable reading list", compactAction: "reading list", group: actionHelp,
+		footerActions: map[int]string{sourcesPane: "reading list", articlesPane: "reading list", readerPane: "reading list"}, footerWide: true,
+	},
+	{
 		keys: "v", helpKeys: "v", description: "Open saved views", compactAction: "views", group: actionHelp,
 		footerActions: map[int]string{sourcesPane: "views", articlesPane: "views", readerPane: "views"}, footerWide: true, footerNarrow: true,
 	},

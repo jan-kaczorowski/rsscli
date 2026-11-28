@@ -246,6 +246,9 @@ func (model Model) globalSearchView() string {
 		item := model.globalItems[index]
 		source := model.sourceByID(item.SourceID)
 		titleText := item.Title
+		if model.isBookmarked(item.ID) {
+			titleText = model.symbols.bookmarked + " " + titleText
+		}
 		if model.isPinned(item.ID) {
 			titleText = model.symbols.pinned + " " + titleText
 		}

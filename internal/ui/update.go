@@ -25,6 +25,7 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case localMsg:
 		model.read = message.read
 		model.remote = message.articles
+		model.bookmarks = message.bookmarks
 		model.firstLaunch = len(message.entries) == 0
 		for id, entry := range message.entries {
 			if current, exists := model.results[id]; exists && !current.FromCache && (current.Err == nil || len(current.Items) > 0) {
@@ -230,6 +231,15 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.String() == "?" {
 		model.help = true
 		return model, nil
+	}
+	if message.String() == "b" {
+		if item, ok := model.currentItem(); ok {
+			model.toggleBookmark(item)
+		}
+		return model, nil
+	}
+	if message.String() == "B" {
+		return model.openReadingList()
 	}
 	if message.String() == "v" {
 		return model.openViews()

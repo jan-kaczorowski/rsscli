@@ -22,6 +22,7 @@ func builtinViews() []viewOption {
 	return []viewOption{
 		{view: store.View{ID: "all", Name: "All stories"}, description: "Every loaded story", builtin: true},
 		{view: store.View{ID: "unread", Name: "Unread"}, description: "Your remaining reading queue", builtin: true},
+		{view: store.View{ID: "reading-list", Name: "Reading list"}, description: "Bookmarked stories preserved beyond feed rollover", builtin: true},
 		{view: store.View{ID: "today", Name: "Today"}, description: "Stories published today", builtin: true},
 		{view: store.View{ID: "china-asia", Name: "China & Southeast Asia"}, description: "China, Hong Kong, and Singapore perspectives", builtin: true},
 		{view: store.View{ID: "business", Name: "Business & Economics"}, description: "Business channels and economic reporting", builtin: true},

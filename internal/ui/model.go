@@ -78,6 +78,7 @@ type Model struct {
 	viewCursor           int
 	viewOffset           int
 	customViews          []store.View
+	bookmarks            []store.Bookmark
 	activeViewID         string
 	viewDraftSource      string
 	viewDraftQuery       string
@@ -109,10 +110,11 @@ type Model struct {
 }
 
 type localMsg struct {
-	entries  map[string]store.Entry
-	read     map[string]bool
-	articles map[string]article.Article
-	err      error
+	entries   map[string]store.Entry
+	read      map[string]bool
+	articles  map[string]article.Article
+	bookmarks []store.Bookmark
+	err       error
 }
 
 type storageMsg struct{ err error }
@@ -203,7 +205,8 @@ func (model Model) loadLocal() tea.Msg {
 	entries, feedErr := model.store.LoadFeeds()
 	read, readErr := model.store.LoadRead()
 	articles, articleErr := model.store.LoadArticles()
-	return localMsg{entries: entries, read: read, articles: articles, err: errors.Join(feedErr, readErr, articleErr)}
+	bookmarks, bookmarkErr := model.store.LoadBookmarks()
+	return localMsg{entries: entries, read: read, articles: articles, bookmarks: bookmarks, err: errors.Join(feedErr, readErr, articleErr, bookmarkErr)}
 }
 
 func (model *Model) fetchCommands(sourceIndex int) []tea.Cmd {
@@ -284,22 +287,32 @@ func openBrowser(url, itemID string) tea.Cmd {
 func (model *Model) rebuildItems(keepSelection bool) {
 	previousID := model.selectedID
 	model.items = model.items[:0]
-	for _, source := range model.sources {
-		result, exists := model.results[source.ID]
-		if !exists || result.Err != nil && len(result.Items) == 0 {
-			continue
-		}
-		if model.sourceCursor > 0 && model.sources[model.sourceCursor-1].ID != result.Source.ID {
-			continue
-		}
-		for _, item := range result.Items {
+	if model.activeViewID == "reading-list" {
+		for _, bookmark := range model.bookmarks {
+			item, source := bookmark.Item, bookmark.Source
 			if model.query != "" && !matches(item, source, model.query) {
 				continue
 			}
-			if !model.matchesActiveView(item, source) {
+			model.items = append(model.items, item)
+		}
+	} else {
+		for _, source := range model.sources {
+			result, exists := model.results[source.ID]
+			if !exists || result.Err != nil && len(result.Items) == 0 {
 				continue
 			}
-			model.items = append(model.items, item)
+			if model.sourceCursor > 0 && model.sources[model.sourceCursor-1].ID != result.Source.ID {
+				continue
+			}
+			for _, item := range result.Items {
+				if model.query != "" && !matches(item, source, model.query) {
+					continue
+				}
+				if !model.matchesActiveView(item, source) {
+					continue
+				}
+				model.items = append(model.items, item)
+			}
 		}
 	}
 	feed.Sort(model.items)
@@ -353,6 +366,11 @@ func (model Model) sourceByID(id string) feed.Source {
 	for _, source := range model.sources {
 		if source.ID == id {
 			return source
+		}
+	}
+	for _, bookmark := range model.bookmarks {
+		if bookmark.Item.SourceID == id {
+			return bookmark.Source
 		}
 	}
 	return feed.Source{ID: id, Name: id}
