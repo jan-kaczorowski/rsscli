@@ -32,6 +32,9 @@ func (model Model) View() string {
 	if model.viewActive {
 		return model.viewSelectorView()
 	}
+	if model.commandActive {
+		return model.commandPaletteView()
+	}
 	if model.globalActive {
 		return model.globalSearchView()
 	}
@@ -40,17 +43,18 @@ func (model Model) View() string {
 	}
 	header := model.headerView()
 	footer := model.footerView()
+	status := model.statusView()
 	if model.width < 68 {
 		if model.focus == readerPane {
-			readerHeight := max(5, model.height-lipgloss.Height(header)-1)
-			return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.readerView(model.width, readerHeight) + "\n" + footer)
+			readerHeight := max(5, model.height-lipgloss.Height(header)-lipgloss.Height(status)-1)
+			return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.readerView(model.width, readerHeight) + "\n" + status + footer)
 		}
-		return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.storiesView() + "\n" + footer)
+		return baseStyle.MaxWidth(model.width).Render(header + "\n" + model.storiesView() + "\n" + status + footer)
 	}
 	stories := model.storiesView()
-	readerHeight := max(5, model.height-lipgloss.Height(header)-lipgloss.Height(stories)-1)
+	readerHeight := max(5, model.height-lipgloss.Height(header)-lipgloss.Height(stories)-lipgloss.Height(status)-1)
 	reader := model.readerView(model.width, readerHeight)
-	return baseStyle.MaxWidth(model.width).Render(header + "\n" + stories + "\n" + reader + "\n" + footer)
+	return baseStyle.MaxWidth(model.width).Render(header + "\n" + stories + "\n" + reader + "\n" + status + footer)
 }
 
 func (model Model) headerView() string {
@@ -199,7 +203,7 @@ func (model Model) tabVisible(index, start int) bool {
 
 func (model Model) storyRows() int {
 	if model.width < 68 && model.focus != readerPane {
-		return max(4, model.height-model.headerLines()-3)
+		return max(4, model.height-model.headerLines()-lipgloss.Height(model.statusView())-3)
 	}
 	return max(4, min(12, model.height/4))
 }
@@ -449,6 +453,18 @@ func (model Model) welcomeText() string {
 	return joinLines(lines)
 }
 
+func (model Model) statusView() string {
+	if model.status == "" {
+		return ""
+	}
+	style := amberStyle
+	lower := normalizeSearch(model.status)
+	if strings.Contains(lower, "fail") || strings.Contains(lower, "corrupt") || strings.Contains(lower, "could not") {
+		style = errorStyle
+	}
+	return style.Render(" "+truncate(model.status, max(8, model.width-2))) + "\n"
+}
+
 func (model Model) footerView() string {
 	mode := "HEADLINES"
 	if model.focus == readerPane {
@@ -461,12 +477,7 @@ func (model Model) footerView() string {
 	if len(model.items) > 0 {
 		position = fmt.Sprintf("%d / %d", model.articleCursor+1, len(model.items))
 	}
-	center := ""
-	if model.status != "" {
-		center = mutedStyle.Render(truncate(model.status, max(8, model.width-22)))
-	} else {
-		center = model.footerHints()
-	}
+	center := model.footerHints()
 	gap := max(1, model.width-lipgloss.Width(left)-lipgloss.Width(center)-lipgloss.Width(position)-4)
 	return left + "  " + center + strings.Repeat(" ", gap) + mutedStyle.Render(position)
 }

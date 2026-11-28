@@ -48,6 +48,7 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | Enter | Deliberately open/read |
 | Esc | Close the current layer, return from search, or clear a filter |
 | `/` | Global search across loaded stories |
+| `:` | Search the command palette by action or shortcut |
 | `s` | Quick source jump |
 | `v` | Open built-in and custom saved views |
 | `b` | Bookmark/remove a story from the reading list |
@@ -68,6 +69,10 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | `E` | Edit raw source JSON in `$EDITOR` |
 | `?` | Help |
 | `q` | Quit |
+
+### Command palette and status
+
+Press `:` to search actions by name, description, or shortcut. The palette also offers offline/online transitions and the local/live diagnostic commands. Status messages occupy a separate line, so footer shortcuts remain visible during refreshes and errors. Offline mode is always indicated in the masthead.
 
 ### Saved views and reading list
 
@@ -157,7 +162,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.4.0
+./scripts/release.sh 0.5.0
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -165,8 +170,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.4.0 -m "rsscli v0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "rsscli v0.5.0"
+git push origin v0.5.0
 ```
 
 ## Development

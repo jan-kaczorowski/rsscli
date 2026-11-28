@@ -53,6 +53,10 @@ var keyboardDefinitions = []keyDefinition{
 		footerActions: map[int]string{sourcesPane: "jump", articlesPane: "jump", readerPane: "jump"}, footerWide: true, footerNarrow: true,
 	},
 	{
+		keys: ":", helpKeys: ":", description: "Open command palette", compactAction: "commands", group: actionHelp,
+		footerActions: map[int]string{sourcesPane: "commands", articlesPane: "commands", readerPane: "commands"}, footerWide: true,
+	},
+	{
 		keys: "/", helpKeys: "/", description: "Global story search", compactAction: "global", group: actionHelp,
 		footerActions: map[int]string{sourcesPane: "search", articlesPane: "search", readerPane: "search"}, footerWide: true, footerNarrow: true,
 	},

@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"rsscli/internal/feed"
 )
@@ -41,7 +42,7 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if message.err != nil {
 			model.status = "Local data needs repair · run rsscli doctor · " + message.err.Error()
 		} else if model.offline {
-			model.status = "Offline mode · cached stories and publisher text only"
+			model.status = ""
 		} else {
 			model.status = "Cached stories ready; live feeds are refreshing."
 		}
@@ -164,6 +165,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.Type == tea.KeyCtrlC {
 		return model, tea.Quit
 	}
+	if model.commandActive {
+		return model.handleCommandKey(message)
+	}
 	if model.viewActive {
 		return model.handleViewKey(message)
 	}
@@ -252,6 +256,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if message.String() == "c" {
 		return model.openComparison(false)
+	}
+	if message.String() == ":" {
+		return model.openCommands()
 	}
 	if message.String() == "/" {
 		model.globalActive = true
@@ -514,10 +521,10 @@ func (model Model) setArticle(index int) (tea.Model, tea.Cmd) {
 func (model *Model) resizeReader() {
 	if model.width < 68 && model.focus == readerPane {
 		model.reader.Width = max(20, model.width-4)
-		model.reader.Height = max(5, model.height-model.headerLines()-1)
+		model.reader.Height = max(5, model.height-model.headerLines()-lipgloss.Height(model.statusView())-1)
 		return
 	}
-	height := max(5, model.height-model.storyRows()-model.headerLines()-3)
+	height := max(5, model.height-model.storyRows()-model.headerLines()-lipgloss.Height(model.statusView())-3)
 	width := max(20, model.width-4)
 	if model.width >= 92 && height >= 18 {
 		width = max(30, model.width*2/3-4)

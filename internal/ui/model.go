@@ -83,6 +83,11 @@ type Model struct {
 	viewDraftSource      string
 	viewDraftQuery       string
 	viewMessage          string
+	commandActive        bool
+	commandInput         textinput.Model
+	commandOptions       []commandOption
+	commandCursor        int
+	commandOffset        int
 	query                string
 	showSummary          bool
 	sourceInfo           bool
@@ -155,6 +160,11 @@ func New(version string, storage *store.Store, sources []feed.Source, offline bo
 	viewInput.Prompt = "> "
 	viewInput.CharLimit = 100
 	viewInput.TextStyle = titleStyle
+	commandInput := textinput.New()
+	commandInput.Placeholder = "Search actions by name or shortcut…"
+	commandInput.Prompt = ": "
+	commandInput.CharLimit = 120
+	commandInput.TextStyle = titleStyle
 	reader := viewport.New(60, 20)
 	reader.YPosition = 0
 	spin := spinner.New()
@@ -168,7 +178,7 @@ func New(version string, storage *store.Store, sources []feed.Source, offline bo
 		version: version, offline: offline, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
 		results: make(map[string]feed.Result), loading: make(map[string]bool), fetchGeneration: make(map[string]uint64), remote: make(map[string]article.Article),
 		remoteLoading: make(map[string]bool), remoteErrors: make(map[string]string), read: make(map[string]bool),
-		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, viewInput: viewInput, activeViewID: "all", spinner: spin,
+		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, viewInput: viewInput, commandInput: commandInput, activeViewID: "all", spinner: spin,
 		status: "Loading cached stories and refreshing feeds…", firstLaunch: true,
 		symbols: newSymbolSet(ascii), still: os.Getenv("RSSCLI_NO_MOTION") == "1",
 	}

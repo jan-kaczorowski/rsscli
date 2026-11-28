@@ -15,7 +15,7 @@ import (
 	"rsscli/internal/ui"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -103,6 +103,7 @@ INTERACTIVE KEYS
   1 2 3                     Focus sources, headlines, or article
   enter                     Select a tab or focus an article
   /                         Global search across every source
+  :                         Search and run commands
   s                         Quick jump to a source
   f                         Filter stories in the current source
   e                         Manage sources in the app
