@@ -32,7 +32,7 @@ shasum -a 256 -c SHA256SUMS
 2. Move through headlines with `j`/`k` or the arrow keys. Moving the cursor does **not** mark stories read.
 3. Press Enter to read and deliberately mark a story read. In the article view, `j`/`k` scrolls; `h` or Esc returns to headlines.
 4. Press `/` to search headlines, summaries, authors, and source labels across loaded stories from every enabled source. Non-title matches include a labeled excerpt explaining the result. Enter opens a result; Esc returns to the same result list and cursor.
-5. Press `p` on two or three results to pin them, then `c` to compare coverage. Wide terminals show two stories side by side; narrow terminals show one at a time. Esc returns to the same search. Press `M` to request publisher text when feed text is insufficient. Extraction is explicit and may be unavailable for paywalled or bot-restricted sites. `o` always opens the original link in your browser.
+5. Press `p` on two or three stories to pin them, then `c` to compare coverage. Inside global search, use `Ctrl-t` and `Ctrl-o` instead so text entry remains unchanged. Wide terminals show two stories side by side; narrow terminals show one at a time. Esc returns to the same search. Press `M` to request publisher text when feed text is insufficient. Extraction is explicit and may be unavailable for paywalled or bot-restricted sites. `o` always opens the original link in your browser.
 6. Press `e` to manage sources in the app, or `s` to jump to a source by name, topic, or region.
 
 Run `rsscli --offline` to start without any feed or publisher requests.
@@ -49,6 +49,7 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | Esc | Close the current layer, return from search, or clear a filter |
 | `/` | Global search across loaded stories |
 | `s` | Quick source jump |
+| `v` | Open built-in and custom saved views |
 | `f` | Filter the current headline view |
 | `a` | Show all sources |
 | `r` | Refresh the selected feed, or all feeds from All |
@@ -65,6 +66,10 @@ Run `rsscli --offline` to start without any feed or publisher requests.
 | `E` | Edit raw source JSON in `$EDITOR` |
 | `?` | Help |
 | `q` | Quit |
+
+### Saved views
+
+Press `v` for All, Unread, Today, China & Southeast Asia, or Business & Economics. In the selector, `Ctrl-s` names and saves the source/filter combination that was active before opening it. Custom views persist in `views.json` beside `read.json`; `Ctrl-d` deletes the selected custom view. Ordinary source switching returns to All.
 
 ### Source manager
 
@@ -126,7 +131,7 @@ Run local health checks without network access:
 rsscli doctor
 ```
 
-This validates the source catalog, feed/article caches, and durable read history independently; checks cache and state writability; reports cache usage and its limit; and shows per-feed age and delivery route. Invalid files produce actionable paths, backup locations, and recovery steps, and local health failures return a nonzero exit status. `rsscli doctor --online` additionally performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
+This validates the source catalog, feed/article caches, durable read history, and saved views independently; checks cache and state writability; reports cache usage and its limit; and shows per-feed age and delivery route. Invalid files produce actionable paths, backup locations, and recovery steps, and local health failures return a nonzero exit status. `rsscli doctor --online` additionally performs bounded live feed checks and reports outcome, duration, attempts, item count, and route. Diagnostics never include article text, search queries, or raw feed URLs, and nothing is transmitted by the local checks.
 
 Terminal accessibility can be controlled with environment variables:
 
@@ -148,7 +153,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.2.0
+./scripts/release.sh 0.3.0
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -156,8 +161,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.2.0 -m "rsscli v0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "rsscli v0.3.0"
+git push origin v0.3.0
 ```
 
 ## Development

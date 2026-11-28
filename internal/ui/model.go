@@ -71,6 +71,17 @@ type Model struct {
 	compareScroll        int
 	compareReturnGlobal  bool
 	compareReturnFocus   int
+	viewActive           bool
+	viewSaving           bool
+	viewInput            textinput.Model
+	viewOptions          []viewOption
+	viewCursor           int
+	viewOffset           int
+	customViews          []store.View
+	activeViewID         string
+	viewDraftSource      string
+	viewDraftQuery       string
+	viewMessage          string
 	query                string
 	showSummary          bool
 	sourceInfo           bool
@@ -137,6 +148,11 @@ func New(version string, storage *store.Store, sources []feed.Source, offline bo
 	sourceInput.Prompt = "> "
 	sourceInput.CharLimit = 100
 	sourceInput.TextStyle = titleStyle
+	viewInput := textinput.New()
+	viewInput.Placeholder = "Find a view…"
+	viewInput.Prompt = "> "
+	viewInput.CharLimit = 100
+	viewInput.TextStyle = titleStyle
 	reader := viewport.New(60, 20)
 	reader.YPosition = 0
 	spin := spinner.New()
@@ -150,7 +166,7 @@ func New(version string, storage *store.Store, sources []feed.Source, offline bo
 		version: version, offline: offline, client: feed.NewClient(), articleClient: article.NewClient(), store: storage, sources: sources,
 		results: make(map[string]feed.Result), loading: make(map[string]bool), fetchGeneration: make(map[string]uint64), remote: make(map[string]article.Article),
 		remoteLoading: make(map[string]bool), remoteErrors: make(map[string]string), read: make(map[string]bool),
-		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, spinner: spin,
+		focus: articlesPane, reader: reader, search: input, globalInput: globalInput, sourceInput: sourceInput, viewInput: viewInput, activeViewID: "all", spinner: spin,
 		status: "Loading cached stories and refreshing feeds…", firstLaunch: true,
 		symbols: newSymbolSet(ascii), still: os.Getenv("RSSCLI_NO_MOTION") == "1",
 	}
@@ -280,6 +296,9 @@ func (model *Model) rebuildItems(keepSelection bool) {
 			if model.query != "" && !matches(item, source, model.query) {
 				continue
 			}
+			if !model.matchesActiveView(item, source) {
+				continue
+			}
 			model.items = append(model.items, item)
 		}
 	}
@@ -354,6 +373,9 @@ func (model *Model) setRead(id string, read bool) {
 	}
 	if err := model.store.SetRead(id, read); err != nil {
 		model.status = "Could not save read state: " + err.Error()
+	}
+	if model.activeViewID == "unread" {
+		model.rebuildItems(true)
 	}
 }
 

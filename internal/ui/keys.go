@@ -62,11 +62,17 @@ var keyboardDefinitions = []keyDefinition{
 	{keys: "a", helpKeys: "a", description: "All sources", compactAction: "all", group: actionHelp},
 	{keys: "r", helpKeys: "r", description: "Refresh selected / all", compactAction: "refresh", group: actionHelp},
 	{
-		keys: "p", helpKeys: "p", description: "Pin / unpin for comparison", compactAction: "pin", group: actionHelp,
+		keys: "v", helpKeys: "v", description: "Open saved views", compactAction: "views", group: actionHelp,
+		footerActions: map[int]string{sourcesPane: "views", articlesPane: "views", readerPane: "views"}, footerWide: true, footerNarrow: true,
+	},
+	{keys: "Ctrl-s", helpKeys: "ctrl-s", description: "Save current source / filter as a view", compactAction: "save view", group: actionHelp},
+	{keys: "Ctrl-d", helpKeys: "ctrl-d", description: "Delete selected custom view", compactAction: "delete view", group: actionHelp},
+	{
+		keys: "p", helpKeys: "p / ctrl-t", description: "Pin / unpin (ctrl-t in search)", compactAction: "pin", group: actionHelp,
 		footerActions: map[int]string{articlesPane: "pin", readerPane: "pin"}, footerWide: true,
 	},
 	{
-		keys: "c", helpKeys: "c", description: "Compare pinned stories", compactAction: "compare", group: actionHelp,
+		keys: "c", helpKeys: "c / ctrl-o", description: "Compare pinned stories (ctrl-o in search)", compactAction: "compare", group: actionHelp,
 		footerActions: map[int]string{articlesPane: "compare", readerPane: "compare"}, footerWide: true,
 	},
 	{

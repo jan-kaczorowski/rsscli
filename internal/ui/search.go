@@ -91,12 +91,12 @@ func tailWidth(text string, width int) string {
 
 func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch message.String() {
-	case "p":
+	case "ctrl+t":
 		if model.globalCursor >= 0 && model.globalCursor < len(model.globalItems) {
 			model.toggleComparison(model.globalItems[model.globalCursor])
 		}
 		return model, nil
-	case "c":
+	case "ctrl+o":
 		return model.openComparison(true)
 	case "esc":
 		model.globalActive = false
@@ -174,6 +174,7 @@ func (model Model) selectGlobalStory() (tea.Model, tea.Cmd) {
 	model.globalActive = false
 	model.returnToGlobal = true
 	model.globalInput.Blur()
+	model.activeViewID = "all"
 	model.query = ""
 	model.search.SetValue("")
 	for index, source := range model.sources {
@@ -257,7 +258,7 @@ func (model Model) globalSearchView() string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", mutedStyle.Render("↑↓ select · p pin · c compare · enter read · esc close"))
+	lines = append(lines, "", mutedStyle.Render("↑↓ select · ctrl-t pin · ctrl-o compare · enter read · esc close"))
 	content := panel(width, height, true, joinLines(lines))
 	return baseStyle.Width(model.width).Height(model.height).Render(lipgloss.Place(model.width, model.height, lipgloss.Center, lipgloss.Center, content))
 }

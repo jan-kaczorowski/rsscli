@@ -72,6 +72,7 @@ func (model Model) selectSourceJump() (tea.Model, tea.Cmd) {
 	model.sourceCursor = model.sourceItems[model.sourceCursorPick]
 	model.sourceActive = false
 	model.returnToGlobal = false
+	model.activeViewID = "all"
 	model.query = ""
 	model.search.SetValue("")
 	model.sourceInput.Blur()

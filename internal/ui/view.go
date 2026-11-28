@@ -29,6 +29,9 @@ func (model Model) View() string {
 	if model.compareActive {
 		return model.comparisonView()
 	}
+	if model.viewActive {
+		return model.viewSelectorView()
+	}
 	if model.globalActive {
 		return model.globalSearchView()
 	}
@@ -52,6 +55,9 @@ func (model Model) View() string {
 
 func (model Model) headerView() string {
 	lines := []string{model.mastheadView(), model.sourceTabsView()}
+	if model.activeViewID != "" && model.activeViewID != "all" {
+		lines = append(lines, amberStyle.Render("VIEW "+model.currentViewName())+mutedStyle.Render("  v change · a all"))
+	}
 	if model.searching || model.query != "" {
 		scope := "All sources"
 		if model.sourceCursor > 0 {
@@ -71,10 +77,14 @@ func (model Model) headerView() string {
 }
 
 func (model Model) headerLines() int {
-	if model.searching || model.query != "" {
-		return 4
+	lines := 3
+	if model.activeViewID != "" && model.activeViewID != "all" {
+		lines++
 	}
-	return 3
+	if model.searching || model.query != "" {
+		lines++
+	}
+	return lines
 }
 
 func (model Model) mastheadView() string {

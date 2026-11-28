@@ -15,7 +15,7 @@ import (
 	"rsscli/internal/ui"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -95,6 +95,7 @@ INTERACTIVE KEYS
   e                         Manage sources in the app
   E                         Edit source JSON in $EDITOR
   r                         Refresh the selected feed (or all feeds)
+  v                         Open saved views
   p                         Pin or unpin a story for comparison
   c                         Compare up to three pinned stories
   o                         Open the original article in your browser

@@ -59,6 +59,19 @@ func TestMatchExcerptSupportsUnicodeAndGraphemeSafeClipping(t *testing.T) {
 	}
 }
 
+func TestGlobalSearchTextEntryAcceptsShortcutLetters(t *testing.T) {
+	model := newTestModel(t)
+	model.globalActive = true
+	model.globalInput.Focus()
+	for _, char := range "cap" {
+		updated, _ := model.handleGlobalKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{char}})
+		model = updated.(Model)
+	}
+	if model.globalInput.Value() != "cap" || len(model.compareItems) != 0 || model.compareActive {
+		t.Fatalf("text entry triggered comparison shortcuts: %q", model.globalInput.Value())
+	}
+}
+
 func TestGlobalSearchShowsScopeAndExcerptWithinNarrowLayout(t *testing.T) {
 	model := newTestModel(t)
 	model.results["bbc"].Items[0].Summary = "A unique keyword appears here"

@@ -163,6 +163,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.Type == tea.KeyCtrlC {
 		return model, tea.Quit
 	}
+	if model.viewActive {
+		return model.handleViewKey(message)
+	}
 	if model.compareActive {
 		return model.handleComparisonKey(message)
 	}
@@ -228,6 +231,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 		model.help = true
 		return model, nil
 	}
+	if message.String() == "v" {
+		return model.openViews()
+	}
 	if message.String() == "p" {
 		if item, ok := model.currentItem(); ok {
 			model.toggleComparison(item)
@@ -291,6 +297,7 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.String() == "a" {
 		model.sourceCursor = 0
 		model.returnToGlobal = false
+		model.activeViewID = "all"
 		model.query = ""
 		model.search.SetValue("")
 		model.sourceOffset = 0
@@ -440,6 +447,7 @@ func (model Model) cycleSource(delta int) (tea.Model, tea.Cmd) {
 	count := len(model.sources) + 1
 	model.sourceCursor = (model.sourceCursor + delta + count) % count
 	model.returnToGlobal = false
+	model.activeViewID = "all"
 	model.query = ""
 	model.search.SetValue("")
 	model.ensureSourceVisible()
@@ -454,6 +462,7 @@ func (model Model) move(delta int) (tea.Model, tea.Cmd) {
 	case sourcesPane:
 		model.sourceCursor = max(0, min(len(model.sources), model.sourceCursor+delta))
 		model.returnToGlobal = false
+		model.activeViewID = "all"
 		model.query = ""
 		model.search.SetValue("")
 		model.ensureSourceVisible()
