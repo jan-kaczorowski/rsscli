@@ -26,6 +26,9 @@ func (model Model) View() string {
 	if model.managerActive {
 		return model.managerView()
 	}
+	if model.compareActive {
+		return model.comparisonView()
+	}
 	if model.globalActive {
 		return model.globalSearchView()
 	}
@@ -221,7 +224,11 @@ func (model Model) storiesView() string {
 		}
 		age := mutedStyle.Render(fmt.Sprintf("%6s", compactTime(item)))
 		sourceLabel := sourceAccent(source.ID).Render(pad(source.Name, sourceWidth))
-		title := articleTitleStyle.Render(truncate(item.Title, titleWidth))
+		titleText := item.Title
+		if model.isPinned(item.ID) {
+			titleText = model.symbols.pinned + " " + titleText
+		}
+		title := articleTitleStyle.Render(truncate(titleText, titleWidth))
 		row := dot + age + "  " + sourceLabel + " " + title
 		if index == model.articleCursor {
 			unread := model.symbols.read
@@ -246,7 +253,7 @@ func (model Model) storiesView() string {
 			selected := segmentStyle.Render(model.symbols.selected+unread+fmt.Sprintf("%6s", compactTime(item))+"  ") +
 				selectedSourceStyle(source.ID, background, foreground).Render(pad(source.Name, sourceWidth)) +
 				segmentStyle.Render(" ") +
-				articleTitleStyle.Foreground(foreground).Background(background).Render(truncate(item.Title, titleWidth))
+				articleTitleStyle.Foreground(foreground).Background(background).Render(truncate(titleText, titleWidth))
 			row = style.Width(model.width).Render(selected)
 		}
 		lines = append(lines, row)

@@ -62,6 +62,14 @@ var keyboardDefinitions = []keyDefinition{
 	{keys: "a", helpKeys: "a", description: "All sources", compactAction: "all", group: actionHelp},
 	{keys: "r", helpKeys: "r", description: "Refresh selected / all", compactAction: "refresh", group: actionHelp},
 	{
+		keys: "p", helpKeys: "p", description: "Pin / unpin for comparison", compactAction: "pin", group: actionHelp,
+		footerActions: map[int]string{articlesPane: "pin", readerPane: "pin"}, footerWide: true,
+	},
+	{
+		keys: "c", helpKeys: "c", description: "Compare pinned stories", compactAction: "compare", group: actionHelp,
+		footerActions: map[int]string{articlesPane: "compare", readerPane: "compare"}, footerWide: true,
+	},
+	{
 		keys: "o", helpKeys: "o", description: "Open original article", compactAction: "original", group: actionHelp,
 		footerActions: map[int]string{articlesPane: "original", readerPane: "original"}, footerWide: true, footerNarrow: true,
 	},

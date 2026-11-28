@@ -163,6 +163,9 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.Type == tea.KeyCtrlC {
 		return model, tea.Quit
 	}
+	if model.compareActive {
+		return model.handleComparisonKey(message)
+	}
 	if model.managerActive {
 		return model.handleManagerKey(message)
 	}
@@ -224,6 +227,15 @@ func (model Model) handleKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if message.String() == "?" {
 		model.help = true
 		return model, nil
+	}
+	if message.String() == "p" {
+		if item, ok := model.currentItem(); ok {
+			model.toggleComparison(item)
+		}
+		return model, nil
+	}
+	if message.String() == "c" {
+		return model.openComparison(false)
 	}
 	if message.String() == "/" {
 		model.globalActive = true

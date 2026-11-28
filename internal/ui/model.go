@@ -65,6 +65,12 @@ type Model struct {
 	globalCursor         int
 	globalOffset         int
 	returnToGlobal       bool
+	compareItems         []feed.Item
+	compareActive        bool
+	compareCursor        int
+	compareScroll        int
+	compareReturnGlobal  bool
+	compareReturnFocus   int
 	query                string
 	showSummary          bool
 	sourceInfo           bool

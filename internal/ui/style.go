@@ -40,15 +40,15 @@ var (
 )
 
 type symbolSet struct {
-	selected, unread, read, ok, off   string
-	left, right, vertical, horizontal string
+	selected, unread, read, ok, off, pinned string
+	left, right, vertical, horizontal       string
 }
 
 func newSymbolSet(ascii bool) symbolSet {
 	if ascii {
-		return symbolSet{selected: ">", unread: "*", read: ".", ok: "+", off: "x", left: "<", right: ">", vertical: "|", horizontal: "-"}
+		return symbolSet{selected: ">", unread: "*", read: ".", ok: "+", off: "x", pinned: "+", left: "<", right: ">", vertical: "|", horizontal: "-"}
 	}
-	return symbolSet{selected: "›", unread: "●", read: "·", ok: "✓", off: "×", left: "‹", right: "›", vertical: "│", horizontal: "─"}
+	return symbolSet{selected: "›", unread: "●", read: "·", ok: "✓", off: "×", pinned: "◆", left: "‹", right: "›", vertical: "│", horizontal: "─"}
 }
 
 func selectedSourceStyle(id string, background, fallback lipgloss.Color) lipgloss.Style {

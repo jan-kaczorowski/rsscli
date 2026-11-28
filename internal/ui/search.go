@@ -91,6 +91,13 @@ func tailWidth(text string, width int) string {
 
 func (model Model) handleGlobalKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch message.String() {
+	case "p":
+		if model.globalCursor >= 0 && model.globalCursor < len(model.globalItems) {
+			model.toggleComparison(model.globalItems[model.globalCursor])
+		}
+		return model, nil
+	case "c":
+		return model.openComparison(true)
 	case "esc":
 		model.globalActive = false
 		model.globalInput.Blur()
@@ -237,7 +244,11 @@ func (model Model) globalSearchView() string {
 	for index := start; index < end; index++ {
 		item := model.globalItems[index]
 		source := model.sourceByID(item.SourceID)
-		title := truncate(item.Title, contentWidth-2)
+		titleText := item.Title
+		if model.isPinned(item.ID) {
+			titleText = model.symbols.pinned + " " + titleText
+		}
+		title := truncate(titleText, contentWidth-2)
 		meta := truncate(source.Name+" / "+source.Channel+" · "+relativeTime(item.Published), contentWidth-2)
 		excerpt := matchExcerpt(item, source, query, contentWidth-4)
 		row := titleStyle.Render(title) + "\n" + mutedStyle.Render(meta) + "\n" + mutedStyle.Render(excerpt)
@@ -246,7 +257,7 @@ func (model Model) globalSearchView() string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", mutedStyle.Render("↑↓ / ctrl-n,p select · enter read · esc close"))
+	lines = append(lines, "", mutedStyle.Render("↑↓ select · p pin · c compare · enter read · esc close"))
 	content := panel(width, height, true, joinLines(lines))
 	return baseStyle.Width(model.width).Height(model.height).Render(lipgloss.Place(model.width, model.height, lipgloss.Center, lipgloss.Center, content))
 }
