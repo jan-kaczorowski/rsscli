@@ -182,7 +182,7 @@ go test -run '^$' -bench . -benchmem ./internal/feed ./internal/ui
 ## Build release artifacts
 
 ```sh
-./scripts/release.sh 0.7.0
+./scripts/release.sh 0.7.1
 ```
 
 The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and creates and verifies `dist/SHA256SUMS`. Smoke-test the native binary and `rsscli read` against a live feed before distribution. Cross-built binaries should also be exercised on their target operating systems before a hosted release.
@@ -190,8 +190,8 @@ The script builds Darwin and Linux ARM64/AMD64 binaries with trimmed paths and c
 CI runs formatting, `go vet`, race-enabled tests, and builds on Ubuntu and macOS for pull requests and branch pushes. With a GitHub remote configured, pushing a version tag runs the tests, builds artifacts, smoke-tests the native Linux binary, and publishes a GitHub release:
 
 ```sh
-git tag -a v0.7.0 -m "rsscli v0.7.0"
-git push origin v0.7.0
+git tag -a v0.7.1 -m "rsscli v0.7.1"
+git push origin v0.7.1
 ```
 
 ## Development
